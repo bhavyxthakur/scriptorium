@@ -6,7 +6,7 @@ Scriptorium is a full-stack web application. You can write a resume from scratch
 you already have, get an AI review that scores it and suggests better wording, choose a professional
 design, and keep all your versions organised in folders.
 
-**🔗 Live demo:** https://YOUR-VERCEL-LINK.vercel.app
+**🔗 Live demo:** https://scriptorium-ai-resume-enhancer.vercel.app/
 
 **👤 Author:** Bhavya Thakur · **📘 Project guide:** [how everything works, in plain language](docs/PROJECT_GUIDE.md)
 
