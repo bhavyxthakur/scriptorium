@@ -1,0 +1,30 @@
+{
+  "name": "scriptorium",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scriptorium — AI resume builder: build, enhance, design and organise resumes in one workspace.",
+  "author": "Bhavya Thakur",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "npm run db:start && concurrently --kill-others-on-fail --names api,web --prefix-colors red,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "npm run build && cross-env NODE_ENV=production npm run start -w server",
+    "lint": "npm run lint -w client",
+    "test": "node tests/run.mjs",
+    "db:start": "node scripts/start-db.mjs",
+    "test:ai": "node scripts/test-ai-key.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.0.0",
+    "playwright-core": "^1.56.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Secrets — never commit real keys (example.env is the committed template)
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Build output
+client/dist/
+dist/
+.vercel/
+
+# Test artefacts
+tests/output/
+
+# Logs & OS / editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Personal submission documents (report, slides)
+submission/

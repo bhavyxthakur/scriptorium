@@ -1,0 +1,376 @@
+/**
+ * Global stylesheet (imported once by main.jsx).
+ *
+ * Tailwind v4 plus the app's design tokens (@theme), base element styles,
+ * reusable component classes (.btn, .panel, .field, .chip, .paper, …) and the
+ * print rules behind "Download PDF" / "PDF" (browser print of #resume-preview).
+ * Resume templates use plain Tailwind utilities and are not themed here.
+ */
+@import "tailwindcss";
+
+/* ───────────────────────── Design tokens ───────────────────────── */
+@theme {
+  /* surfaces */
+  --color-ink-950: #09090b;
+  --color-ink-900: #0f0f12;
+  --color-ink-850: #131316;
+  --color-ink-800: #18181c;
+  --color-ink-700: #232328;
+  --color-ink-600: #2e2e34;
+  --color-ink-500: #3f3f46;
+
+  /* text */
+  --color-bone-50: #fafafa;
+  --color-bone-100: #ededef;
+  --color-bone-300: #b4b4bc;
+  --color-bone-500: #85858e;
+  --color-bone-700: #5c5c65;
+
+  /* neutral highlight (selected states, icons) */
+  --color-silver-200: #fafafa;
+  --color-silver-300: #f4f4f5;
+  --color-silver-400: #e4e4e7;
+  --color-silver-500: #d4d4d8;
+  --color-silver-600: #71717a;
+  --color-silver-700: #3f3f46;
+
+  /* brand accent — used sparingly */
+  --color-accent-300: #fca5a5;
+  --color-accent-400: #f87171;
+  --color-accent-500: #e5383b;
+  --color-accent-600: #c81d25;
+  --color-accent-700: #9b1c1f;
+  --color-accent-900: #2a0d0e;
+
+  /* shadcn/ui semantic tokens (components/ui/button.jsx, animated-hero.jsx),
+     mapped onto the palette above. Note: shadcn's plain `accent` is a subtle
+     hover surface — the red brand colour is the numbered accent-* scale. */
+  --color-background: #09090b; /* ink-950 */
+  --color-foreground: #ededef; /* bone-100 */
+  --color-primary: #c81d25; /* accent-600 */
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #18181c; /* ink-800 */
+  --color-secondary-foreground: #ededef;
+  --color-muted: #18181c;
+  --color-muted-foreground: #b4b4bc; /* bone-300 */
+  --color-accent: #232328; /* ink-700 */
+  --color-accent-foreground: #fafafa;
+  --color-destructive: #9b1c1f; /* accent-700 */
+  --color-destructive-foreground: #ffffff;
+  --color-border: #2e2e34; /* ink-600 */
+  --color-input: #2e2e34;
+  --color-ring: #e5383b; /* accent-500 */
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --animate-rise: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* ───────────────────────── Base ───────────────────────── */
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-ink-950);
+    color: var(--color-bone-100);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background: rgb(229 56 59 / 0.35);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-500);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--color-ink-950);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-600);
+    border-radius: 999px;
+    border: 2px solid var(--color-ink-950);
+  }
+}
+
+/* ───────────────────────── Components ───────────────────────── */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.5rem;
+    padding: 0.55rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease,
+      box-shadow 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+  }
+  .btn-sm {
+    padding: 0.375rem 0.7rem;
+    font-size: 0.8125rem;
+  }
+  .btn-lg {
+    padding: 0.75rem 1.35rem;
+    font-size: 0.9375rem;
+  }
+
+  .btn-primary {
+    color: #fff;
+    background: var(--color-accent-600);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 1px 2px rgb(0 0 0 / 0.4);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-accent-500);
+  }
+
+  .btn-danger {
+    color: #fff;
+    background: var(--color-accent-700);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: var(--color-accent-600);
+  }
+
+  .btn-ghost {
+    color: var(--color-bone-100);
+    background: var(--color-ink-850);
+    box-shadow: inset 0 0 0 1px var(--color-ink-600);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-ink-800);
+    box-shadow: inset 0 0 0 1px var(--color-ink-500);
+  }
+
+  .btn-quiet {
+    color: var(--color-bone-300);
+  }
+  .btn-quiet:hover:not(:disabled) {
+    color: var(--color-bone-50);
+    background: var(--color-ink-800);
+  }
+
+  .panel {
+    background: var(--color-ink-900);
+    border: 1px solid var(--color-ink-700);
+    border-radius: 0.75rem;
+  }
+
+  /* highlighted panel — thin accent edge */
+  .panel-accent {
+    border-color: rgb(229 56 59 / 0.35);
+    box-shadow: 0 0 0 1px rgb(229 56 59 / 0.08), 0 20px 50px -30px rgb(229 56 59 / 0.35);
+  }
+
+  .field {
+    width: 100%;
+    background: var(--color-ink-950);
+    border: 1px solid var(--color-ink-600);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.875rem;
+    color: var(--color-bone-100);
+    outline: none;
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+  .field::placeholder {
+    color: var(--color-bone-700);
+  }
+  .field:hover:not(:focus):not(:disabled) {
+    border-color: var(--color-ink-500);
+  }
+  .field:focus {
+    border-color: var(--color-accent-500);
+    box-shadow: 0 0 0 3px rgb(229 56 59 / 0.15);
+  }
+  .field:disabled {
+    opacity: 0.5;
+  }
+  textarea.field {
+    resize: vertical;
+    line-height: 1.6;
+  }
+  select.field {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2385858e' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+  }
+  input[type="month"].field::-webkit-calendar-picker-indicator {
+    filter: invert(0.6);
+    cursor: pointer;
+  }
+
+  .checkbox {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 0.25rem;
+    border: 1px solid var(--color-ink-500);
+    background: var(--color-ink-950);
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+  }
+  .checkbox:checked {
+    background: var(--color-accent-600);
+    border-color: var(--color-accent-600);
+  }
+  .checkbox:checked::after {
+    content: "";
+    width: 0.5rem;
+    height: 0.3rem;
+    border-left: 2px solid #fff;
+    border-bottom: 2px solid #fff;
+    transform: rotate(-45deg) translate(1px, -1px);
+  }
+
+  .label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-bone-300);
+    margin-bottom: 0.4rem;
+  }
+
+  /* small section label above headings — one of the few places red appears */
+  .eyebrow {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-accent-400);
+  }
+
+  .heading {
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--color-bone-50);
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: 1px solid var(--color-ink-600);
+    color: var(--color-bone-300);
+    background: var(--color-ink-850);
+  }
+  .chip-strong {
+    border-color: var(--color-ink-500);
+    color: var(--color-bone-50);
+    background: var(--color-ink-700);
+  }
+  .chip-accent {
+    border-color: rgb(229 56 59 / 0.4);
+    color: var(--color-accent-300);
+    background: rgb(229 56 59 / 0.1);
+  }
+
+  /* Hyperlinks inside a rendered resume (preview, thumbnails, PDF): a fine
+     underline marks LinkedIn, GitHub, project links etc. as clickable. */
+  .resume-doc a[href] {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+
+  /* surface behind the white resume paper */
+  .lectern {
+    background: var(--color-ink-850);
+    border: 1px solid var(--color-ink-700);
+    border-radius: 0.75rem;
+  }
+
+  .paper {
+    background: #fff;
+    color: #1f2937;
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.5),
+      0 24px 48px -24px rgb(0 0 0 / 0.9);
+  }
+}
+
+/* ───────────────────────── Print (PDF export) ───────────────────────── */
+@page {
+  size: letter;
+  margin: 0;
+}
+
+/* Hide the whole page, then re-show only the resume, pinned to the top-left
+   of a margin-less Letter page. `visibility` (not `display`) is used so the
+   resume can stay visible while every ancestor is hidden. */
+@media print {
+  html,
+  body {
+    width: 8.5in;
+    background: #fff !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #resume-preview,
+  #resume-preview * {
+    visibility: visible;
+  }
+  #resume-preview {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
