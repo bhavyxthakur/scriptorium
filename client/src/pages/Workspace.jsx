@@ -145,12 +145,23 @@ const Workspace = () => {
     return data.resume;
   };
 
+  // Second step of create/import; failures only warn, since the resume itself was created.
+  const fileIntoFolder = async (resumeId, folderId) => {
+    try {
+      await api.put("/api/resumes/update", { resumeId, resumeData: { folderId } });
+    } catch (error) {
+      toast.error(`Resume created, but it couldn't be added to the folder: ${errorMessage(error)}`);
+    }
+  };
+
   // The create endpoint takes the title and resume type; filing into a folder
   // is a second request. Either way the user goes straight to the builder.
   const createResume = async ({ title, folderId, resumeType }) => {
     try {
       const { data } = await api.post("/api/resumes/create", { title, resume_type: resumeType });
-      if (folderId) await updateResume(data.resume._id, { folderId });
+      // The resume exists now: a failed filing step must not stop us opening it
+      // (a retry would create a second copy).
+      if (folderId) await fileIntoFolder(data.resume._id, folderId);
       navigate(`/app/builder/${data.resume._id}`);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -169,8 +180,8 @@ const Workspace = () => {
         return;
       }
       const { data } = await api.post("/api/ai/upload-resume", { title, resumeText });
-      if (folderId) await api.put("/api/resumes/update", { resumeId: data.resumeId, resumeData: { folderId } });
       toast.success("Resume imported");
+      if (folderId) await fileIntoFolder(data.resumeId, folderId);
       navigate(`/app/builder/${data.resumeId}`);
     } catch (error) {
       toast.error(errorMessage(error));

@@ -156,8 +156,9 @@ export const enhanceJobDescription = async (req, res) => {
 const CONTENT_FIELDS = ["professional_summary", "skills", "achievements", "links", "personal_info", "experience", "project", "education", "certification"];
 
 // Coerce the model's loose JSON (numbers, "true"/"false" strings) into the types the sanitiser expects.
+// Models often use null for an empty list entry, so those are dropped.
 const lenient = (value, key) => {
-  if (Array.isArray(value)) return value.map((item) => lenient(item));
+  if (Array.isArray(value)) return value.filter((item) => item != null).map((item) => lenient(item));
   if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lenient(v, k)]));
   if (key === "is_current") return value === true || value === "true";
   if (typeof value === "number") return String(value);
@@ -265,7 +266,12 @@ export const uploadResume = async (req, res) => {
     // Keep only the content sections, in a lenient shape (models often return numbers for GPAs etc.).
     const content = {};
     for (const key of CONTENT_FIELDS) {
-      if (key in parsedData) content[key] = lenient(parsedData[key]);
+      // Models use null for sections the resume doesn't have; skip them instead of failing the import.
+      if (parsedData[key] != null) content[key] = lenient(parsedData[key]);
+    }
+    // "Java, Python" instead of ["Java", "Python"].
+    for (const key of ["skills", "achievements"]) {
+      if (typeof content[key] === "string") content[key] = content[key].split(key === "skills" ? /[,\n]/ : /\n/);
     }
 
     // Drop certification dates the model returned in an unparseable format.

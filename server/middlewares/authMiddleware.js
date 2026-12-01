@@ -29,7 +29,7 @@ const protect = async (req, res, next) => {
   try {
     payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
-    return res.status(401).json({ message: "Unauthorized" });
+    return res.status(401).json({ message: "Your session has expired. Please log in again." });
   }
 
   // isObjectId (not mongoose.isValidObjectId) because only string ids are valid

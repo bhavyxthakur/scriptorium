@@ -133,17 +133,20 @@ const ResumeBuilder = () => {
   // Load the resume; if it can't be fetched (not found / not the owner), go
   // back to the workspace. The cleanup restores the default tab title.
   useEffect(() => {
+    let cancelled = false; // the user left (or switched resume) before the request finished
     const load = async () => {
       try {
         const { data } = await api.get("/api/resumes/get/" + resumeId);
-        applyServerResume(data.resume);
+        if (!cancelled) applyServerResume(data.resume);
       } catch (error) {
+        if (cancelled) return;
         toast.error(errorMessage(error));
         navigate("/app");
       }
     };
     load();
     return () => {
+      cancelled = true;
       document.title = DEFAULT_TITLE;
     };
   }, [resumeId, navigate]);
@@ -164,8 +167,15 @@ const ResumeBuilder = () => {
     // showing the result in the title input straight away.
     const title = resumeData.title.trim() || "Untitled Resume";
     if (title !== resumeData.title) setResumeData((prev) => ({ ...prev, title }));
+    const sent = { ...resumeData, title };
+    const sentSnapshot = snapshotOf(sent);
     try {
-      const payload = structuredClone({ ...resumeData, title, personal_info: { ...resumeData.personal_info } });
+      const payload = structuredClone({ ...sent, personal_info: { ...resumeData.personal_info } });
+      // The builder never edits these; sending the copy loaded earlier would undo a
+      // folder move made in another tab (or fail once that folder is deleted).
+      delete payload._id;
+      delete payload.userId;
+      delete payload.folderId;
       const image = resumeData.personal_info.image;
       if (typeof image === "object") delete payload.personal_info.image;
 
@@ -177,7 +187,16 @@ const ResumeBuilder = () => {
 
       const { data } = await api.put("/api/resumes/update", formData);
       // The server's copy (with the uploaded image URL) becomes the new baseline.
-      applyServerResume(data.resume);
+      // If the user kept editing while the request ran (a photo upload takes
+      // seconds), keep those edits and only take the new photo URL.
+      const server = normalizeResume(data.resume);
+      setSavedSnapshot(snapshotOf(server));
+      document.title = `${server.title} · ${BRAND.name}`;
+      setResumeData((prev) => {
+        if (snapshotOf(prev) === sentSnapshot && prev.personal_info.image === image) return server;
+        const keptImage = prev.personal_info.image === image ? server.personal_info.image : prev.personal_info.image;
+        return { ...prev, personal_info: { ...prev.personal_info, image: keptImage } };
+      });
       // Background removal applied to the photo just uploaded; the next one starts unticked.
       setRemoveBackground(false);
       toast.success("Resume saved");

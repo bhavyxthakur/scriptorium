@@ -17,7 +17,7 @@
  *
  * Rendered by main.jsx inside the Redux Provider.
  */
-import { createBrowserRouter, Outlet, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, Outlet, RouterProvider, useLocation, useNavigate } from "react-router-dom";
 import Home from "./pages/Home";
 import AuthPage from "./pages/AuthPage";
 import Layout from "./pages/AppLayout";
@@ -25,7 +25,7 @@ import NotFound from "./pages/NotFound";
 import Loader from "./components/ui/Loader";
 import { useDispatch } from "react-redux";
 import api from "./configs/api";
-import { login, setLoading } from "./app/features/authSlice";
+import { login, logout, setLoading } from "./app/features/authSlice";
 import { useEffect } from "react";
 import { Toaster } from "react-hot-toast";
 
@@ -45,6 +45,16 @@ const TOAST_OPTIONS = {
 // Shell around every route: runs the auth bootstrap once and hosts the toasts.
 const RootLayout = () => {
   const dispatch = useDispatch();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // Log out (Navbar) navigates here with { logout: true } and the session is
+  // cleared only on arrival, so an unsaved-changes prompt can still cancel it.
+  useEffect(() => {
+    if (!location.state?.logout) return;
+    dispatch(logout());
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location, dispatch, navigate]);
 
   // Auth bootstrap: on first load, exchange a token saved by a previous visit
   // for the user profile. `auth.loading` starts true, so AppLayout shows a

@@ -4,22 +4,18 @@
  * initials and name, and Log out.
  */
 import { LogOut } from "lucide-react";
-import { useDispatch, useSelector } from "react-redux";
+import { useSelector } from "react-redux";
 import { NavLink, useNavigate } from "react-router-dom";
-import { logout } from "../../app/features/authSlice";
 import Logo from "../ui/Logo";
 
 const Navbar = () => {
   const { user } = useSelector((state) => state.auth);
   const navigate = useNavigate();
-  const dispatch = useDispatch();
 
-  // Go to the landing page as well; clearing the session alone would leave the
-  // user on /app, where AppLayout would show the Login screen.
-  const logoutUser = () => {
-    navigate("/");
-    dispatch(logout());
-  };
+  // Go to the landing page; RootLayout clears the session once we arrive. Logging
+  // out only after the navigation means the builder's "discard unsaved changes?"
+  // prompt can still stop it — clearing it here would unmount the editor anyway.
+  const logoutUser = () => navigate("/", { state: { logout: true } });
 
   // Avatar text: first letters of the first two words of the name.
   // Splits on runs of whitespace, so "Ana  Lima" (two spaces) still gives "AL".

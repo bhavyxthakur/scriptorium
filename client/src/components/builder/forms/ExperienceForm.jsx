@@ -40,8 +40,11 @@ const ExperienceForm = ({ data = [], onChange, fresher }) => {
 
     try {
       const { data: res } = await api.post("/api/ai/enhance-job-desc", { userContent: prompt });
+      // Saved roles are matched by id: switching steps resets the remove-lock
+      // below, so roles may have been deleted or reordered meanwhile.
+      const isTarget = (item, i) => (experience._id ? item._id === experience._id : i === index);
       onChange((current = []) =>
-        current.map((item, i) => (i === index ? { ...item, description: res.enhancedContent } : item)),
+        current.map((item, i) => (isTarget(item, i) ? { ...item, description: res.enhancedContent } : item)),
       );
       toast.success("Description enhanced");
     } catch (error) {

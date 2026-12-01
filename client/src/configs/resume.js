@@ -20,7 +20,8 @@ export const normalizeResume = (r) => ({
   skills: r.skills || [],
   certification: r.certification || [],
   achievements: r.achievements || [],
-  links: r.links || [],
+  // A PDF import can store a link without a label; the form calls .trim() on both fields.
+  links: (r.links || []).map((link) => ({ ...link, label: link.label || "", url: link.url || "" })),
   resume_type: r.resume_type === "fresher" ? "fresher" : "standard",
   template: r.template || "classic",
   accent_color: r.accent_color || "#7a1a28",
