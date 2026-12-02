@@ -1,7 +1,7 @@
 /**
  * Top bar for the signed-in app (rendered by AppLayout above every /app/*
  * page; hidden when printing). Shows the logo, the Workspace link, the user's
- * initials and name, and Log out.
+ * initials and name (a link to Account settings), and Log out.
  */
 import { LogOut } from "lucide-react";
 import { useSelector } from "react-redux";
@@ -44,12 +44,22 @@ const Navbar = () => {
         </div>
 
         <div className="flex items-center gap-3 text-sm">
-          <div className="hidden items-center gap-2.5 sm:flex">
+          {/* Avatar and name open Account settings. */}
+          <NavLink
+            to="/app/settings"
+            title="Account settings"
+            aria-label="Account settings"
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-md px-1.5 py-1 transition-colors hover:bg-ink-800 ${
+                isActive ? "bg-ink-800 text-bone-50" : "text-bone-300"
+              }`
+            }
+          >
             <span className="grid size-7 place-items-center rounded-full bg-accent-600 text-[0.7rem] font-semibold text-white">
               {initials}
             </span>
-            <span className="text-bone-300">{user?.name}</span>
-          </div>
+            <span className="hidden sm:inline">{user?.name}</span>
+          </NavLink>
           <button onClick={logoutUser} className="btn btn-quiet btn-sm">
             <LogOut className="size-3.5" /> Log out
           </button>

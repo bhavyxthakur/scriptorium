@@ -8,8 +8,22 @@
  * picking a new photo, a File that ResumeBuilder uploads on the next save.
  */
 import { BriefcaseBusiness, Camera, Github, Globe, Linkedin, Mail, MapPin, Phone, Trash2, User } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useId, useMemo } from "react";
+import toast from "react-hot-toast";
 import { SectionHeader } from "../FormParts";
+
+// Same rules as the server's upload check (server/configs/multer.js).
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PHOTO_MAX_MB = 4;
+
+// Why a picked file can't be used as the photo, or null if it can.
+const photoProblem = (file) => {
+  if (!PHOTO_TYPES.includes(file.type)) return "The photo must be a JPEG, PNG or WebP image.";
+  if (file.size > PHOTO_MAX_MB * 1024 * 1024) {
+    return `The photo must be ${PHOTO_MAX_MB} MB or smaller (this one is ${(file.size / 1024 / 1024).toFixed(1)} MB).`;
+  }
+  return null;
+};
 
 // Text inputs rendered in a two-column grid, in this order.
 const FIELDS = [
@@ -25,6 +39,7 @@ const FIELDS = [
 
 const PersonalInfoForm = ({ data, onChange, removeBackground, setRemoveBackground }) => {
   const handleChange = (field, value) => onChange({ ...data, [field]: value });
+  const hintId = useId();
 
   // Avatar source: the saved URL, or a temporary blob URL for a newly picked
   // File (revoked when it changes or the form unmounts, to avoid leaks).
@@ -42,7 +57,9 @@ const PersonalInfoForm = ({ data, onChange, removeBackground, setRemoveBackgroun
       <SectionHeader title="Personal Information" description="How employers will know and reach you." />
 
       <div className="flex flex-wrap items-center gap-5">
-        <label className="group relative cursor-pointer">
+        {/* The file input is visually hidden but still focusable: Tab reaches
+            it, Enter/Space opens the picker, and the ring shows it has focus. */}
+        <label className="group relative cursor-pointer rounded-full focus-within:ring-2 focus-within:ring-accent-500 focus-within:ring-offset-2 focus-within:ring-offset-ink-900">
           {imageSrc ? (
             <img
               src={imageSrc}
@@ -56,20 +73,32 @@ const PersonalInfoForm = ({ data, onChange, removeBackground, setRemoveBackgroun
           )}
           <input
             type="file"
-            accept="image/jpeg, image/png"
-            className="hidden"
+            accept={PHOTO_TYPES.join(",")}
+            className="sr-only"
+            aria-label={data.image ? "Change profile photo" : "Upload profile photo"}
+            aria-describedby={hintId}
             onChange={(e) => {
               // Cancelling the picker fires change with no file: keep the current photo.
               const file = e.target.files?.[0];
-              if (file) handleChange("image", file);
               // Reset so choosing the same file again still fires change.
               e.target.value = "";
+              if (!file) return;
+              // Checked here, so a photo the server would refuse never gets
+              // into the resume (where it would hold up saving the text).
+              const problem = photoProblem(file);
+              if (problem) {
+                toast.error(problem, { id: "photo-pick" });
+                return;
+              }
+              handleChange("image", file);
             }}
           />
         </label>
         <div className="text-sm">
           <p className="text-bone-100">Profile photo</p>
-          <p className="text-xs text-bone-500">Optional · shown by the Portrait, Corporate ATS, Executive and Sidebar templates</p>
+          <p id={hintId} className="text-xs text-bone-500">
+            Optional · JPEG, PNG or WebP up to {PHOTO_MAX_MB} MB · shown by the Portrait, Corporate ATS, Executive and Sidebar templates
+          </p>
           {/* Clearing the photo is saved like any other edit (image becomes ""). */}
           {data.image && (
             <button

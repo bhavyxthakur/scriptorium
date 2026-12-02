@@ -54,7 +54,9 @@ Scriptorium solves this with one workspace:
 - **Hyperlinks**: LinkedIn, GitHub and your website appear as clickable names (not long addresses),
   and you can add more links — portfolio, LeetCode, Behance — clickable on every template and in the PDF
 - **Upload an existing PDF**: the text is read in your browser and the AI turns it into editable sections
-- Live preview while you type, `Ctrl + S` to save, and a warning before you leave with unsaved changes
+- Live preview at true page size (with a page count) while you type, **autosave**, `Ctrl + S`, and a warning
+  before you leave with unsaved changes; edits from another tab are never silently overwritten
+- Reorder entries with Move up / down, **Undo** a removed entry, and switch steps with `Alt + ←/→`
 - **Download PDF in one click** (named after you, multi-page, with clickable links), print a
   text-based PDF, or share a public, read-only link
 
@@ -74,7 +76,12 @@ Scriptorium solves this with one workspace:
 ### 4. Organised Workspace
 - Colour-coded **folders** — drag and drop a resume onto a folder to file it
 - **Duplicate** a resume to make a tailored version while keeping the original
-- Search, sort, and switch between a grid of live thumbnails and a compact list
+- Search, sort, and switch between a grid of live thumbnails and a compact list (`/` to search, `N` for a new resume)
+- Make a resume public or private and copy its share link straight from the ⋯ menu
+- New here? Start from a finished example resume instead of a blank page
+
+### 5. Account
+- **Settings** page: change your name or password (other devices are signed out), or delete your account
 
 ---
 
@@ -201,7 +208,7 @@ Go to **http://localhost:5173**, click **Sign up**, and create your first resume
 | --- | --- |
 | "Database unavailable" | Start Docker Desktop, or check `MONGODB_URI`. For Atlas, allow your IP under *Network Access* |
 | `querySrv ECONNREFUSED` with Atlas | Your network's DNS blocks Atlas lookups; the app falls back to public DNS automatically. You can also set `DNS_SERVERS=8.8.8.8` |
-| AI says "not configured" | Add `GROQ_API_KEY` to `server/.env` and restart, then run `npm run test:ai` |
+| AI says "not configured" | Add `GROQ_API_KEY` to `server/.env` and restart, then run `npm run test:ai`. (In production users only see "AI features are temporarily unavailable"; the reason is in the server log) |
 | Port already in use | Close the other app using port 3000/5173, or set `PORT` in `server/.env` |
 
 </details>
@@ -223,9 +230,9 @@ These suites need Docker for the test database and Microsoft Edge (or Chrome, wi
 
 | Suite | Tests | What it covers |
 | --- | --- | --- |
-| Unit | 98 | Link safety (with 5,000 fuzzed attack strings), date formatting, the input sanitiser, PDF page splitting, template helpers, consistency between the code and the landing-page claims |
-| API | 152 | Sign-up and log-in, tokens, resumes, fresher resumes, links and achievements, folders, uploads, rate limits, injection and prototype-pollution attempts, extreme payloads |
-| Browser (E2E) | 72 | Landing page, Log in / Sign up, the builder, fresher mode, links, achievements, design panel, PDF download (pages and clickable links), PDF import, workspace, sharing, all 12 templates with hostile data, mobile layout |
+| Unit | 122 | Link safety (with 5,000 fuzzed attack strings), date formatting, the input sanitiser, PDF page splitting, template helpers, consistency between the code and the landing-page claims |
+| API | 175 | Sign-up and log-in, account settings (name, password change, account deletion), tokens and sign-out of other devices, resumes, save conflicts between tabs, fresher resumes, links and achievements, folders, uploads, rate limits, injection and prototype-pollution attempts, extreme payloads |
+| Browser (E2E) | 85 | Landing page, Log in / Sign up, account settings, the builder (autosave, undo, reordering, save conflicts), fresher mode, links, achievements, design panel, PDF download (pages and clickable links), PDF import, workspace, sharing, all 12 templates with hostile data, mobile layout |
 
 See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the bugs these tests found and how they were fixed.
 
@@ -282,9 +289,12 @@ All routes start with `/api`. Routes marked ✓ need the login token in the `Aut
 | POST | `/users/register` | — | Create an account (returns a token) |
 | POST | `/users/login` | — | Log in (returns a token) |
 | GET | `/users/data` | ✓ | The logged-in user's profile |
-| GET | `/users/resumes` | ✓ | The user's resumes, newest first |
+| GET | `/users/resumes` | ✓ | The user's resumes, most recently edited first |
+| PUT | `/users/me` | ✓ | Change your name — body `{ name }` → `{ user }` |
+| PUT | `/users/password` | ✓ | Change your password — body `{ currentPassword, newPassword }` → `{ message, token }`; signs out your other devices |
+| DELETE | `/users/me` | ✓ | Delete your account with all its resumes and folders — body `{ password }` |
 | POST | `/resumes/create` | ✓ | Create a resume (`resume_type`: `standard` or `fresher`) |
-| PUT | `/resumes/update` | ✓ | Save a resume (JSON, or a form with a photo) |
+| PUT | `/resumes/update` | ✓ | Save a resume (JSON, or a form with a photo). Optional `expectedUpdatedAt` → `409` if it was changed in another tab |
 | POST | `/resumes/duplicate/:id` | ✓ | Copy a resume |
 | DELETE | `/resumes/delete/:id` | ✓ | Delete a resume |
 | GET | `/resumes/get/:id` | ✓ | Open one of your resumes |
@@ -298,21 +308,27 @@ All routes start with `/api`. Routes marked ✓ need the login token in the `Aut
 
 </details>
 
+Errors are always JSON `{ message }`. Saving with `expectedUpdatedAt` (the `updatedAt` you loaded) is
+refused with `409` when the resume changed since; without it the save always applies. If a photo upload
+fails, the text is still saved and the `200` response carries a `warning`.
+
 ---
 
 ## Security
 
 - Passwords are hashed with **bcrypt** and never returned; log-in tokens (**JWT**) expire after 7 days
-  and stop working as soon as an account is deleted
+  and stop working as soon as an account is deleted or its password is changed (other devices are signed out)
+- Log-in takes the same time whether or not an email is registered
 - Every resume and folder query is limited to its owner, so one user can never read or change another's data
 - Input is rebuilt field by field with type checks, which blocks MongoDB operator injection and
   prototype pollution, and handles even extremely deep or large payloads safely
 - Links in resumes are filtered on the server **and** in the browser, so a shared resume can't run
   scripts (including disguised `java\tscript:` links)
-- **Rate limits** against password guessing, sign-up spam and AI overuse
-- Uploads accept images only (JPEG/PNG/WebP, max 5 MB) and are processed in memory
+- **Rate limits** against password guessing (log-in, password change, account deletion), sign-up spam and AI overuse
+- Uploads accept images only (JPEG/PNG/WebP, max 4 MB) and are processed in memory
 - Security headers (`nosniff`, no framing, strict referrer); errors are returned as clean JSON
-  without stack traces or database details
+  without stack traces or database details. In production, configuration problems (missing API keys,
+  environment variables) are logged on the server and users get a generic message
 - Secrets live in `.env` files that are never committed
 
 ---

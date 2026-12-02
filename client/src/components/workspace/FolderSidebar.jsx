@@ -67,7 +67,7 @@ const FolderSidebar = ({ folders, counts, active, onSelect, onDropResume, onNewF
         </span>
       )}
       <span
-        className={`text-xs tabular-nums text-bone-700 ${
+        className={`text-xs tabular-nums text-bone-500 ${
           extra.folder ? "lg:group-focus-within:hidden lg:group-hover:hidden" : ""
         }`}
       >
@@ -109,7 +109,8 @@ const FolderSidebar = ({ folders, counts, active, onSelect, onDropResume, onNewF
         )}
       </div>
 
-      <p className="mt-5 px-2.5 text-[0.7rem] leading-relaxed text-bone-700">
+      {/* Drag and drop needs a mouse; touch users use "Move to folder" in the ⋯ menu. */}
+      <p className="mt-5 px-2.5 text-[0.7rem] leading-relaxed text-bone-500 pointer-coarse:hidden">
         Tip: drag a resume onto a folder to file it.
       </p>
     </aside>

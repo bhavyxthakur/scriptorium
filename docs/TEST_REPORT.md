@@ -8,10 +8,10 @@ input validation, error messages and the "no key configured" behaviour are teste
 
 | Suite | Tests | Result |
 | --- | --- | --- |
-| Unit (`tests/unit/`) | 98 | **98 pass** |
-| API (`tests/api/`) | 152 | **152 pass** |
-| End-to-end in Edge (`tests/e2e/`) | 72 | **72 pass** |
-| **Total** | **322** | **322 pass · 0 fail** |
+| Unit (`tests/unit/`) | 122 | **122 pass** |
+| API (`tests/api/`) | 175 | **175 pass** |
+| End-to-end in Edge (`tests/e2e/`) | 85 | **85 pass** |
+| **Total** | **382** | **382 pass · 0 fail** |
 
 Testing was done in two rounds. **Round 2** added a unit suite and much harder API and browser tests
 (fuzzing, forged tokens, prototype pollution, 100,000-level nested JSON, hostile data planted

@@ -4,11 +4,11 @@
  * SiteNav. Rendered by pages/Home.
  */
 import { ArrowRight } from "lucide-react";
-import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
+import useSignedIn from "../../lib/useSignedIn";
 
 const CallToAction = () => {
-  const { user } = useSelector((state) => state.auth);
+  const user = useSignedIn();
 
   return (
     <section className="mx-auto max-w-7xl px-5 py-24 md:px-8">

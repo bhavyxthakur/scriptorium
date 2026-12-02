@@ -1,367 +1,180 @@
 /**
  * Resume template: "Portrait" (registry id "minimal-image" in configs/design.js).
- * Sidebar layout with a profile photograph. Shows the profile photo when one is set.
+ * Sidebar layout with a round profile photograph (when one is set): contact,
+ * skills and education in a narrow left column, the rest on the right.
+ *
+ * Unsaved photo uploads arrive as object URLs made by ResumePreview, so the
+ * template only ever renders string image sources.
  *
  * Props: `data` (the resume object) and `accentColor`. The typeface is
  * applied by the wrapper (ResumePreview / ScaledResume), not here.
  */
-import {
-  Mail,
-  Phone,
-  MapPin,
-  Linkedin,
-  Globe,
-  Github,
-  Award,
-  ExternalLink,
-  Link2
-} from "lucide-react";
-import { displayLink, toHref } from "../configs/links";
+import { Fragment } from "react";
 import { formatMonth, isFresher } from "../configs/resume";
+import { Bullets, CertLine, EntryHead, ExtLink, ProjectTitle } from "./blocks";
+import { contactItems, dateRange, degreeText, entries, inkAccent, sectionOrder, textItems } from "./parts";
+
+const SideHeading = ({ children }) => (
+  <h2 className="mb-[6px] border-b border-gray-300 pb-[3px] text-[13px] font-bold uppercase tracking-[0.08em] text-gray-700">{children}</h2>
+);
+
+const MainHeading = ({ children, ink }) => (
+  <h2 className="mb-[6px] text-[13px] font-bold uppercase tracking-[0.08em]" style={{ color: ink }}>
+    {children}
+  </h2>
+);
 
 const MinimalImageTemplate = ({ data, accentColor }) => {
+  const p = data.personal_info || {};
+  const ink = inkAccent(accentColor);
+  const fresher = isFresher(data);
+  const photo = typeof p.image === "string" && p.image ? p.image : "";
+  const contact = contactItems(data);
+  const experience = entries(data.experience);
+  const projects = entries(data.project);
+  const education = entries(data.education);
+  const certifications = entries(data.certification);
+  const skills = textItems(data.skills);
+  const achievements = textItems(data.achievements);
+
+  const educationList = (
+    <div className="space-y-[10px]">
+      {education.map((edu, i) => (
+        <div key={i} data-keep>
+          <p className="font-semibold text-gray-900">{degreeText(edu)}</p>
+          {edu.institution && <p className="text-gray-700">{edu.institution}</p>}
+          {(edu.graduation_date || edu.gpa) && (
+            <p className="text-[12px] text-gray-600">
+              {[formatMonth(edu.graduation_date), edu.gpa && `GPA: ${edu.gpa}`].filter(Boolean).join(" · ")}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+
+  const main = {
+    summary: data.professional_summary?.trim() && (
+      <section>
+        <MainHeading ink={ink}>{fresher ? "Objective" : "Summary"}</MainHeading>
+        <p className="text-gray-700">{data.professional_summary}</p>
+      </section>
+    ),
+    // Freshers lead with education, so it moves to the main column.
+    education: fresher && education.length > 0 && (
+      <section>
+        <MainHeading ink={ink}>Education</MainHeading>
+        {educationList}
+      </section>
+    ),
+    experience: experience.length > 0 && (
+      <section>
+        <MainHeading ink={ink}>{fresher ? "Internships & Experience" : "Experience"}</MainHeading>
+        <div className="space-y-[10px]">
+          {experience.map((exp, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={dateRange(exp.start_date, exp.end_date, exp.is_current)}>
+                <p className="text-[14px] font-semibold text-gray-900">{exp.position}</p>
+              </EntryHead>
+              {exp.company && <p className="font-medium" style={{ color: ink }}>{exp.company}</p>}
+              <Bullets text={exp.description} className="text-gray-700" />
+            </div>
+          ))}
+        </div>
+      </section>
+    ),
+    project: projects.length > 0 && (
+      <section>
+        <MainHeading ink={ink}>Projects</MainHeading>
+        <div className="space-y-[10px]">
+          {projects.map((proj, i) => (
+            <div key={i} data-keep>
+              <ProjectTitle proj={proj} color={ink} className="text-[14px] font-semibold text-gray-900" />
+              <Bullets text={proj.description} className="text-gray-700" />
+            </div>
+          ))}
+        </div>
+      </section>
+    ),
+    certification: certifications.length > 0 && (
+      <section>
+        <MainHeading ink={ink}>Certifications</MainHeading>
+        <div className="space-y-[6px]">
+          {certifications.map((cert, i) => (
+            <CertLine key={i} cert={cert} color={ink} />
+          ))}
+        </div>
+      </section>
+    ),
+    achievements: achievements.length > 0 && (
+      <section>
+        <MainHeading ink={ink}>Achievements</MainHeading>
+        <Bullets items={achievements} className="text-gray-700" />
+      </section>
+    ),
+  };
 
   return (
-    <div className="max-w-5xl mx-auto bg-white text-zinc-800">
-      <div className="grid grid-cols-3">
-        <div className="col-span-1 py-7">
-          {/* Image */}
-          {data.personal_info?.image &&
-          typeof data.personal_info.image === "string" ? (
-            <div>
-              <img
-                src={data.personal_info.image}
-                alt="Profile"
-                className="w-32 h-32 object-cover rounded-full mx-auto"
-                style={{ background: accentColor + "70" }}
-              />
-            </div>
-          ) : data.personal_info?.image &&
-            typeof data.personal_info.image === "object" ? (
-            <div>
-              <img
-                src={URL.createObjectURL(data.personal_info.image)}
-                alt="Profile"
-                className="w-32 h-32 object-cover rounded-full mx-auto"
-              />
-            </div>
-          ) : null}
+    <div className="grid grid-cols-[250px_1fr] bg-white text-[13px] leading-[1.45] text-gray-800">
+      {/* Header: photo over the sidebar, name over the main column; the name spans both without a photo. */}
+      {photo && (
+        <div className="flex items-center justify-center pb-6 pt-10">
+          <img src={photo} alt="" className="size-32 rounded-full object-cover" style={{ backgroundColor: `${accentColor}33` }} />
         </div>
+      )}
+      <header className={`flex flex-col justify-center pb-6 pt-10 ${photo ? "pl-8 pr-10" : "col-span-2 px-10"}`}>
+        <h1 className="text-[30px] font-bold leading-tight tracking-[0.06em] text-gray-800">{p.full_name || "Your Name"}</h1>
+        {p.profession && <p className="mt-1 text-[14px] font-medium uppercase tracking-[0.14em] text-gray-600">{p.profession}</p>}
+      </header>
 
-        {/* Name + Title */}
-        <div className="col-span-2 flex flex-col justify-center py-7 px-4">
-          <h1 className="text-4xl font-bold text-zinc-700 tracking-widest">
-            {data.personal_info?.full_name || "Your Name"}
-          </h1>
-          <p className="uppercase text-zinc-600 font-medium text-sm tracking-widest">
-            {data?.personal_info?.profession || ""}
-          </p>
-        </div>
-
-        {/* Left Sidebar */}
-        <aside className="col-span-1 border-r border-zinc-400 p-6 pt-0">
-          {/* Contact */}
-          <section className="mb-4">
-            <h2 className="text-sm font-semibold tracking-widest text-zinc-600 mb-3">
-              CONTACT
-            </h2>
-            <div className="space-y-2 text-sm flex flex-col items-start justify-center">
-              {data.personal_info?.phone && (
-                <div className="flex items-center gap-2">
-                  <Phone size={14} style={{ color: accentColor }} />
-                  <span>{data.personal_info.phone}</span>
-                </div>
-              )}
-              {data.personal_info?.email && (
-                <div className="flex items-center gap-2">
-                  <a
-                    target="_blank"
-                    href={`mailto:${data.personal_info?.email}`}
-                    className="flex items-center gap-2 break-all"
-                  >
-                    <Mail size={15} style={{ color: accentColor }} />
-                    <span>{data.personal_info.email}</span>
-                  </a>
-                </div>
-              )}
-              {data.personal_info?.location && (
-                <div className="flex items-center gap-2">
-                  <MapPin size={14} style={{ color: accentColor }} />
-                  <span>{data.personal_info.location}</span>
-                </div>
-              )}
-              {data.personal_info?.linkedin && (
-                <a
-                  target="_blank"
-                  href={toHref(data.personal_info.linkedin)}
-                  className="flex items-center gap-2"
-                >
-                  <Linkedin size={16} style={{ color: accentColor }} />
-                  <span className="break-all">
-                    LinkedIn
-                  </span>
-                </a>
-              )}
-              {data.personal_info?.github && (
-                <a
-                  target="_blank"
-                  href={toHref(data.personal_info.github)}
-                  className="flex items-center gap-2"
-                >
-                  <Github size={14} style={{ color: accentColor }} />
-                  <span className="break-all">
-                    GitHub
-                  </span>
-                </a>
-              )}
-              {data.personal_info?.website && (
-                <a
-                  target="_blank"
-                  href={toHref(data.personal_info.website)}
-                  className="flex items-center gap-2"
-                >
-                  <Globe size={14} style={{ color: accentColor }} />
-                  <span className="break-all">
-                    Website
-                  </span>
-                </a>
-              )}
-              {/* Extra links added in the builder (portfolio, LeetCode, …) */}
-              {(data.links || []).filter((link) => link.url).map((link, i) => (
-                <a key={i}
-                  target="_blank"
-                  href={toHref(link.url)}
-                  className="flex items-center gap-2"
-                >
-                  <Link2 size={14} style={{ color: accentColor }} />
-                  <span className="break-all">
-                    {link.label || displayLink(link.url)}
-                  </span>
-                </a>
-              
+      <aside className="space-y-[14px] border-r border-gray-300 pb-10 pl-10 pr-6">
+        {contact.length > 0 && (
+          <section>
+            <SideHeading>Contact</SideHeading>
+            <ul className="space-y-[5px] text-[12px] text-gray-700">
+              {contact.map(({ key, icon: Icon, text, href }) => (
+                <li key={key} className="flex items-start gap-2">
+                  <Icon className="mt-[2px] size-3.5 shrink-0" style={{ color: ink }} aria-hidden="true" />
+                  {href ? (
+                    <ExtLink href={href} className="min-w-0 [overflow-wrap:anywhere]">
+                      {text}
+                    </ExtLink>
+                  ) : (
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+                  )}
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
+        )}
 
-          {/* Education */}
-          {data.education && data.education.length > 0 && (
-            <section className="mb-2">
-              <h2 className="text-sm font-semibold tracking-widest text-zinc-600">
-                EDUCATION
-              </h2>
-              <div className="space-y-2 text-sm">
-                {data.education.map((edu, index) => (
-                  <div key={index}>
-                    <p className="font-semibold">
-                      {edu.degree} {edu.field && `in ${edu.field}`}
-                    </p>
-                    <p className="text-zinc-600">{edu.institution}</p>
-                    <div className="flex justify-between items-center text-xs text-gray-600">
-                      <span>{formatMonth(edu.graduation_date)}</span>
-                      {edu.gpa && <span>GPA: {edu.gpa}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+        {!fresher && education.length > 0 && (
+          <section>
+            <SideHeading>Education</SideHeading>
+            {educationList}
+          </section>
+        )}
 
-          {/* Skills */}
-          {data.skills && data.skills.length > 0 && (
-            <section>
-              <h2 className="text-sm font-semibold tracking-widest text-zinc-600 mb-2">
-                SKILLS
-              </h2>
-              <ul className="text-sm flex flex-wrap gap-1">
-                {data.skills.map((skill, index) => (
-                  <li className="marker:ml-0.5" key={index}>
-                    • {skill}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </aside>
+        {skills.length > 0 && (
+          <section>
+            <SideHeading>Skills</SideHeading>
+            <ul className="space-y-[3px] text-gray-700">
+              {skills.map((skill, i) => (
+                <li key={i} className="flex items-baseline gap-2">
+                  <span className="size-[5px] shrink-0 translate-y-[-2px] rounded-full" style={{ backgroundColor: accentColor }} />
+                  {skill}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </aside>
 
-        {/* Right Content */}
-        <main className="col-span-2 p-6 pt-0">
-          {/* Summary */}
-          {data.professional_summary && (
-            <section className="mb-2">
-              <h2
-                className="text-sm font-semibold tracking-widest"
-                style={{ color: accentColor }}
-              >
-                {isFresher(data) ? "OBJECTIVE" : "SUMMARY"}
-              </h2>
-              <p className="text-zinc-700 leading-relaxed text-sm">
-                {data.professional_summary}
-              </p>
-            </section>
-          )}
-
-          {/* Experience */}
-          {data.experience && data.experience.length > 0 && (
-            <section>
-              <h2
-                className="text-sm font-semibold tracking-widest"
-                style={{ color: accentColor }}
-              >
-                EXPERIENCE
-              </h2>
-              <div className="space-y-2 mb-1">
-                {data.experience.map((exp, index) => (
-                  <div key={index}>
-                    <div className="flex justify-between items-center">
-                      <h3 className="font-semibold text-zinc-900 text-sm">
-                        {exp.position}
-                      </h3>
-                      <span className="text-xs text-zinc-500">
-                        {formatMonth(exp.start_date)} -{" "}
-                        {exp.is_current ? "Present" : formatMonth(exp.end_date)}
-                      </span>
-                    </div>
-                    <p className="text-sm" style={{ color: accentColor }}>
-                      {exp.company}
-                    </p>
-                    {exp.description && (
-                      <ul className="list-disc list-inside text-sm text-zinc-700 leading-relaxed space-y-1">
-                        {exp.description.split("\n").map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Projects */}
-          {data.project && data.project.length > 0 && (
-            <section className="mb-1">
-              <h2
-                className="text-sm uppercase tracking-widest font-semibold"
-                style={{ color: accentColor }}
-              >
-                PROJECTS
-              </h2>
-              <div className="space-y-1">
-                {data.project.map((project, index) => (
-                  <div key={index}>
-                    <h3 className="text-md text-zinc-800 text-sm font-semibold">
-                      {project.name}
-                      {project.link && (
-                        <span className="text-gray-600 font-normal cursor-pointer">
-                          <a
-                            href={toHref(project.link)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center"
-                          >
-                            <ExternalLink
-                              size={12}
-                              className="ml-1 opacity-75"
-                            />
-                          </a>
-                        </span>
-                      )}
-                    </h3>
-                    <p className="text-sm" style={{ color: accentColor }}>
-                      {project.type}
-                    </p>
-                    {project.description && (
-                      <ul className="list-disc list-inside text-sm text-zinc-700 space-y-1">
-                        {project.description.split("\n").map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-          {/* Certification */}
-          {data.certification && data.certification.length > 0 && (
-            <section>
-              <h2
-                className="text-sm uppercase tracking-widest font-semibold"
-                style={{ color: accentColor }}
-              >
-                CERTIFICATIONS
-              </h2>
-
-              <div className="space-y-1">
-                {data.certification.map((cert, index) => {
-                  return (
-                    <div key={index} className="flex space-x-2">
-                      <Award
-                        size={16}
-                        className="mt-1 shrink-0"
-                        style={{ color: accentColor }}
-                      />
-                      <div className="grow">
-                        <div className="flex justify-between items-start text-sm">
-                          <h3 className="text-gray-900 leading-tight">
-                            {cert.credential_url ? (
-                              <div className="flex items-center">
-                                {cert.certificate_name}
-
-                                <p className="text-sm italic ml-1">
-                                  {cert.issuer}
-                                </p>
-
-                                <a
-                                  href={toHref(cert.credential_url)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  <ExternalLink
-                                    size={12}
-                                    className="ml-1 opacity-75 shrink-0"
-                                  />
-                                </a>
-                              </div>
-                            ) : (
-                              cert.certificate_name
-                            )}
-                          </h3>
-                          <p className="text-gray-600 shrink-0 ml-4">
-                            {formatMonth(cert.issue_date)}
-                          </p>
-                        </div>
-
-                        {cert.description && (
-                          <p className="text-gray-700 leading-relaxed text-sm">
-                            {cert.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {data.achievements?.length > 0 && (
-            <section>
-              <h2
-                            className="text-sm uppercase tracking-widest font-semibold"
-                            style={{ color: accentColor }}
-                          >
-                            ACHIEVEMENTS
-                          </h2>
-              <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
-                {data.achievements.map((item, i) => (
-                  <li key={i}>{item}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </main>
-      </div>
+      <main className="space-y-[14px] pb-10 pl-8 pr-10">
+        {sectionOrder(data, ["summary", "experience", "project", "education", "certification", "achievements"]).map((key) => (
+          <Fragment key={key}>{main[key]}</Fragment>
+        ))}
+      </main>
     </div>
   );
 };

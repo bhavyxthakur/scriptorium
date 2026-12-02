@@ -1,16 +1,15 @@
 /**
  * Builder section: education (resume field `education`).
  * Controlled list editor — receives the array as `data` and reports every
- * change as a new array via `onChange`. Rendered by ResumeBuilder.
+ * change via `onChange` (a new array, or an updater for Undo). Rendered by ResumeBuilder.
  */
 import { GraduationCap } from "lucide-react";
-import { AddButton, EmptyState, Field, ItemCard, SectionHeader } from "../FormParts";
+import { AddButton, EmptyState, Field, ItemCard, MonthField, SectionHeader } from "../FormParts";
+import { entryKey, moveItem, newUid, removeWithUndo } from "../listHelpers";
 
 const EducationForm = ({ data = [], onChange, fresher }) => {
   const addEducation = () =>
-    onChange([...data, { institution: "", degree: "", field: "", graduation_date: "", gpa: "" }]);
-
-  const removeEducation = (index) => onChange(data.filter((_, i) => i !== index));
+    onChange([...data, { uid: newUid(), institution: "", degree: "", field: "", graduation_date: "", gpa: "" }]);
 
   // Immutable update of one field of one entry.
   const updateEducation = (index, field, value) => {
@@ -36,7 +35,14 @@ const EducationForm = ({ data = [], onChange, fresher }) => {
       ) : (
         <div className="space-y-4">
           {data.map((education, index) => (
-            <ItemCard key={index} index={index} label="Education" onRemove={() => removeEducation(index)}>
+            <ItemCard
+              key={entryKey(education, index)}
+              index={index}
+              count={data.length}
+              label="Education"
+              onRemove={() => removeWithUndo({ list: data, index, onChange, name: `Education ${index + 1}` })}
+              onMove={(from, to) => onChange(moveItem(data, from, to))}
+            >
               <div className="grid gap-3 md:grid-cols-2">
                 <Field label="Institution" className="md:col-span-2">
                   <input
@@ -62,14 +68,11 @@ const EducationForm = ({ data = [], onChange, fresher }) => {
                     placeholder="e.g. Computer Science"
                   />
                 </Field>
-                <Field label="Graduation">
-                  <input
-                    type="month"
-                    className="field"
-                    value={education.graduation_date || ""}
-                    onChange={(e) => updateEducation(index, "graduation_date", e.target.value)}
-                  />
-                </Field>
+                <MonthField
+                  label="Graduation"
+                  value={education.graduation_date}
+                  onChange={(v) => updateEducation(index, "graduation_date", v)}
+                />
                 <Field label={fresher ? "CGPA / percentage" : "GPA (optional)"}>
                   <input
                     className="field"

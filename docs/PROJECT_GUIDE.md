@@ -192,6 +192,7 @@ MongoDB stores three **collections** (like tables):
 | --- | --- |
 | `name`, `email` | Email is unique and always stored lowercase |
 | `password` | **bcrypt hash**, never the real password |
+| `tokenVersion` | Number (starts at 0) written into every log-in token; changing the password increases it, so all older tokens stop working. Never sent to the browser |
 
 **`resumes`** — one document per resume
 | Field | Meaning |
@@ -208,9 +209,11 @@ MongoDB stores three **collections** (like tables):
 | `education[]`, `project[]`, `certification[]`, `skills[]` | the other sections |
 | `links[]` | extra labelled hyperlinks (portfolio, LeetCode, …) shown with the contact details — max 20 |
 | `achievements[]` | awards, hackathons, activities — one line each, max 50 |
-| `createdAt`, `updatedAt` | added automatically (timestamps) |
+| `createdAt`, `updatedAt` | added automatically (timestamps). `updatedAt` is the "last edited" time: moving a resume between folders (or deleting its folder) does not change it. The editor also uses it to detect saves from another tab (see 7.2) |
 
-**`folders`** — `userId`, `name` (max 60 characters), `color`.
+Index: `{ userId, updatedAt: -1 }`, which serves the workspace list (a user's resumes, newest first).
+
+**`folders`** — `userId`, `name` (max 60 characters), `color`. Index: `{ userId, name }`.
 
 **Why embed sections inside the resume instead of separate collections?** A resume is always read
 and saved as a whole, so one document means one read and one write, and no joins. This is the
@@ -230,12 +233,28 @@ typical "embed what you read together" rule of document databases.
    **hashes the password with bcrypt** (10 salt rounds) and saves the user.
 4. On login it finds the user and compares the password with the stored hash
    (`bcrypt.compare`). Wrong email and wrong password give the **same** message, so attackers can't
-   discover which emails are registered.
-5. The server creates a **JWT** containing the user's id, signed with `JWT_SECRET`, valid 7 days.
+   discover which emails are registered. For an unknown email it still runs a bcrypt comparison
+   (against a dummy hash), so the response **time** doesn't give it away either.
+5. The server creates a **JWT** containing the user's id and `tokenVersion`, signed with `JWT_SECRET`,
+   valid 7 days.
 6. The browser stores the token in `localStorage`; the axios interceptor attaches it to every request.
 7. On every page load, `App.jsx` calls `GET /api/users/data` with the saved token to restore the session.
-8. Protected routes use the **`protect` middleware**: it verifies the token's signature and expiry
-   and puts `req.userId` on the request. Invalid → `401 Unauthorized`.
+8. Protected routes use the **`protect` middleware**: it verifies the token's signature and expiry,
+   checks the user still exists and that the token's `tokenVersion` matches the user's (tokens from
+   before versions existed count as 0), and puts `req.userId` on the request. Invalid → `401 Unauthorized`.
+
+### 7.1b Account settings (API)
+All three need the login token and answer errors as `{ message }`:
+- **`PUT /api/users/me`** `{ name }` → `{ user }` (same shape as `GET /api/users/data`). The name is
+  trimmed and must be 1–80 characters.
+- **`PUT /api/users/password`** `{ currentPassword, newPassword }` → `{ message: "Password updated", token }`.
+  `400` if the new password is under 6 or over 72 characters, `401` "Current password is incorrect".
+  The user's `tokenVersion` is increased, which **signs out every other device**; the fresh `token`
+  keeps this browser signed in.
+- **`DELETE /api/users/me`** `{ password }` → `{ message: "Account deleted" }`; `401` if the password is
+  wrong. Deletes the user's resumes, folders and then the account.
+
+Failed password checks on the last two are rate limited per user (10 per 15 minutes), like log-in.
 
 ### 7.2 The Resume Builder
 - The page loads the resume (`GET /api/resumes/get/:id`) into React state.
@@ -245,7 +264,15 @@ typical "embed what you read together" rule of document databases.
   If the current state's JSON differs from the snapshot, it shows *"Unsaved changes"*, enables Save,
   and registers a `beforeunload` warning so closing the tab asks for confirmation.
 - **Saving** (`PUT /api/resumes/update`) sends the data as `FormData`; if a new photo was chosen it
-  is attached as a file, sent through Multer and uploaded to ImageKit, and its URL stored.
+  is attached as a file, sent through Multer and uploaded to ImageKit, and its URL stored. The server
+  saves the text first and the photo second: if the photo upload fails, the text is kept and the
+  `200` response carries a `warning` explaining that only the photo failed.
+- **Two tabs, one resume:** `GET /api/resumes/get/:id` and every save return the resume's `updatedAt`.
+  A save may send it back as `expectedUpdatedAt` (JSON field, or a form field next to `resumeData`).
+  If the stored resume changed since, nothing is written and the server answers `409` *"This resume
+  was changed in another tab or window. Reload to get the latest version."* — so one tab can't
+  silently overwrite the other. The check and the write are a single database operation. Saves
+  without `expectedUpdatedAt` always apply (older clients keep working).
 - **Ctrl + S** is captured with a keyboard listener and calls the same save function.
 
 ### 7.3 Importing an existing PDF
@@ -255,9 +282,17 @@ typical "embed what you read together" rule of document databases.
    first visit downloads 681 kB of JavaScript (209 kB compressed) instead of 1,129 kB (342 kB).
    A scanned PDF with no text gets a clear message instead of an empty import.
 2. Only the extracted **text** is sent to `POST /api/ai/upload-resume`.
-3. The server asks the AI to return the resume as **JSON in a fixed structure** (JSON mode).
-4. The reply is parsed defensively (code fences and extra text are stripped), unsafe fields are
-   removed, and a new resume document is created. The builder opens it for editing.
+3. The server asks the AI to return the resume as **JSON in a fixed structure** (JSON mode), showing
+   the model a plain example object of the expected shape.
+4. The reply is parsed defensively (code fences and extra text are stripped). If Groq itself rejects
+   the output as invalid JSON (`json_validate_failed`), the text it attaches (`failed_generation`) is
+   parsed too before giving up with *"The AI couldn't produce a valid result. Please try again."*
+5. The data is coerced leniently: a description given as a list of bullets becomes one line per
+   bullet, grouped skills (`{ "Languages": [...] }`) are flattened into one list, and junk values
+   (objects where text belongs, unreadable dates, empty entries) are dropped rather than failing the
+   whole import. Only content sections are kept, and they pass the same sanitiser as a normal save.
+6. The new resume is created **with its content in one write**, so a failure can never leave an empty
+   "Imported Resume" behind. The builder opens it for editing.
 
 ### 7.4 The AI Enhancer (flagship)
 1. `POST /api/ai/analyze` with the resume id and, optionally, a job description.
@@ -326,8 +361,10 @@ and read by applicant-tracking systems; the one-click download is an image of ea
 - **Search** matches titles and professions; **sort** by last edited, newest or title.
 - **Drag and drop** uses the browser's native HTML5 drag events: a card puts its resume id into
   `dataTransfer`; a folder row accepts the drop and calls the update API with the new `folderId`.
+  A move like this does not change the resume's "last edited" time.
 - **Duplicate** (`POST /api/resumes/duplicate/:id`) copies all content into a new private resume.
-- Deleting a folder moves its resumes to Unfiled instead of deleting them.
+- Deleting a folder moves its resumes to Unfiled instead of deleting them (resumes are unfiled first,
+  then the folder is deleted, so a failure halfway never leaves resumes pointing at a missing folder).
 - The grid/list choice is remembered in `localStorage`.
 
 ### 7.8 Public sharing
@@ -343,21 +380,23 @@ and read by applicant-tracking systems; the one-click download is an image of ea
 | --- | --- |
 | Stolen database reveals passwords | Passwords are bcrypt-hashed with a salt; hashes are never sent to the browser |
 | Pretending to be another user | JWT signed with a server-only secret; tampered or expired tokens are rejected |
+| A stolen session after a password change | Tokens carry a `tokenVersion`; changing the password increases it, so every other device's token stops working |
 | Reading/editing someone else's resume | Every query includes `userId: req.userId`, so other users' documents simply aren't found (404) |
 | Changing a resume's owner through the update body | Updates are rebuilt from an **allow-list** of fields with type checks; MongoDB operators like `$set` / `$unset` are rejected, so `userId` can never be changed |
-| Password guessing / spam | **Rate limits**: 10 failed sign-ins per email per 15 min, 20 sign-ups per IP per hour, 30 AI calls per user per 10 min |
-| Huge or malicious uploads | Photos must be JPEG/PNG/WebP, max 5 MB, kept in memory (never written to disk) |
+| Password guessing / spam | **Rate limits**: 10 failed sign-ins per email per 15 min, 10 failed password checks per user per 15 min (password change, account deletion), 20 sign-ups per IP per hour, 30 AI calls per user per 10 min |
+| Huge or malicious uploads | Photos must be JPEG/PNG/WebP, max 4 MB (Vercel rejects requests over 4.5 MB), kept in memory (never written to disk) |
 | Error messages revealing internals | A central error handler returns clean JSON messages; stack traces and database errors are only logged |
 | A deleted account's token | The middleware checks the user still exists on every request |
 | Filing into someone else's folder | Folder ownership is checked before a move |
-| Discovering registered emails | Login gives the same error for unknown email and wrong password |
+| Discovering registered emails | Login gives the same error for unknown email and wrong password, and takes the same time (a dummy bcrypt check runs for unknown emails) |
 | Malicious / malformed AI output | Strict parsing, clamping, type checks and database cross-checks; imported resumes pass the same sanitiser as normal saves |
 | Script injection (XSS) in resume text | React escapes all text it renders, so typed HTML shows as text |
 | Script links in a shared resume | Filtered twice: the server keeps only `http`, `https`, `mailto` and `tel` links, and every template renders links through `toHref()` (`configs/links.js`). Both first remove hidden characters, because browsers ignore tabs and control characters inside a scheme — `java	script:` would otherwise still run |
 | Extremely deep JSON crashing a request | The operator check walks data with a loop instead of recursion, so even 100,000 nested levels give a clean 400 |
 | Browsers guessing content types, or framing the site | Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, a strict `Referrer-Policy` (in `app.js` and `vercel.json`) |
 | Leaking secrets | `.env` is git-ignored; `example.env` holds placeholders; tests use their own dummy secrets |
-| Surprise failures when a key is missing | AI/ImageKit clients are created lazily and return a clear "not configured" message |
+| Surprise failures when a key is missing | AI/ImageKit clients are created lazily. Outside production the message says what to set (e.g. `GROQ_API_KEY`); in production users see "AI features / Photo uploads are temporarily unavailable" and the detail is logged on the server (`utils/env.js`) |
+| Database outages | Connections time out after 10 s and any "can't reach the database" error becomes a `503` *"Database unavailable. Please try again shortly."* instead of a generic 500 |
 
 ---
 
@@ -378,7 +417,12 @@ serves that bundle *and* the API from one Express server on port 3000.
 - `vercel.json` builds the client and sends `/api/*` to `api/index.js`, a serverless function that
   exports the same Express app. Everything else returns `index.html` (so React Router handles it).
 - On serverless platforms a function instance may handle many requests, so `db.js` **caches the
-  database connection** instead of reconnecting on every request.
+  database connection** instead of reconnecting on every request (pool of at most 10 connections,
+  10-second server-selection timeout).
+- The function may run for at most 60 seconds (`maxDuration` in `vercel.json`). On Vercel the Groq
+  client therefore makes one attempt of at most 25 seconds (no retries; the one-off model lookup is
+  capped at 10 seconds), and a timeout reaches the user as *"The AI took too long to respond. Please
+  try again."* (HTTP 504) instead of a platform error.
 - The database is **MongoDB Atlas** (cloud); secrets are set as Vercel environment variables.
 
 ---
@@ -405,7 +449,7 @@ serves that bundle *and* the API from one Express server on port 3000.
 **Why three levels?** Unit tests check small rules quickly and exhaustively; API tests check the
 server's rules and security; end-to-end tests prove the whole system works the way a user experiences it.
 
-**Results:** 322 automated tests, all passing. Testing happened in two rounds: the first (154 tests)
+**Results:** 382 automated tests (122 unit, 175 API, 85 end-to-end), all passing. Testing happened in two rounds: the first (154 tests)
 found 45 real bugs, including a serious flaw where a crafted request could move a resume into another
 user's account; the second (harder tests) found 10 more, including disguised script links on shared
 resumes. All were fixed. See [TEST_REPORT.md](TEST_REPORT.md) — a great example to discuss in a viva
@@ -584,7 +628,7 @@ Being honest about limits shows understanding — examiners like it.
 
 **Testing & deployment**
 
-31. **How did you test the project?** 322 automated tests at three levels: unit tests of individual
+31. **How did you test the project?** 382 automated tests at three levels: unit tests of individual
     functions, black-box API tests and Playwright end-to-end tests, run on an isolated copy of the app
     with its own database, plus linting.
 

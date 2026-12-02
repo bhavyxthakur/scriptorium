@@ -311,6 +311,9 @@ describe("session", () => {
       await page.getByRole("heading", { name: /Welcome back/ }).waitFor();
       await page.getByRole("button", { name: "Log out" }).click();
       await page.waitForURL(WEB + "/");
+      // The session is cleared once the landing page has rendered (after any
+      // unsaved-changes prompt), so wait for it instead of checking instantly.
+      await page.waitForFunction(() => localStorage.getItem("token") === null, null, { timeout: 5000 });
       assert.equal(await page.evaluate(() => localStorage.getItem("token")), null, "token removed");
       await page.goto(WEB + "/app");
       await page.getByRole("heading", { name: "Log in to your account" }).waitFor();

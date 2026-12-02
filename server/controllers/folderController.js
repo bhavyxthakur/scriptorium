@@ -101,9 +101,13 @@ export const deleteFolder = async (req, res) => {
   const { folderId } = req.params;
   if (!isObjectId(folderId)) throw notFound("Folder not found");
 
+  // Unfile the resumes first: if the request fails halfway, the folder still
+  // exists (and can be deleted again) instead of resumes pointing at a folder
+  // that is gone. Unfiling is not an edit, so "last edited" times are kept.
+  await Resume.updateMany({ userId: req.userId, folderId }, { $set: { folderId: null } }, { timestamps: false });
+
   const folder = await Folder.findOneAndDelete({ userId: req.userId, _id: folderId });
   if (!folder) throw notFound("Folder not found");
 
-  await Resume.updateMany({ userId: req.userId, folderId }, { $set: { folderId: null } });
   return res.status(200).json({ message: "Folder deleted" });
 };

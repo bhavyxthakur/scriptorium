@@ -5,326 +5,122 @@
  * Props: `data` (the resume object) and `accentColor`. The typeface is
  * applied by the wrapper (ResumePreview / ScaledResume), not here.
  */
-import {
-  Mail,
-  Phone,
-  MapPin,
-  Linkedin,
-  Globe,
-  Github,
-  ExternalLink,
-  Link2
-} from "lucide-react";
-import { displayLink, toHref } from "../configs/links";
-import { formatMonth, isFresher } from "../configs/resume";
+import { Fragment } from "react";
+import { formatMonth, isFresher, summaryTitle } from "../configs/resume";
+import { Bullets, CertLine, ContactLine, EntryHead, ProjectTitle } from "./blocks";
+import { dateRange, degreeText, entries, inkAccent, sectionOrder, textItems } from "./parts";
+
+const ORDER = ["summary", "experience", "project", "education", "skills", "certification", "achievements"];
+
+const Section = ({ title, ink, accentColor, children }) => (
+  <section className="mt-[14px]">
+    <h2
+      className="mb-[6px] border-b pb-[3px] text-[13px] font-bold uppercase tracking-[0.08em]"
+      style={{ color: ink, borderColor: `${accentColor}66` }}
+    >
+      {title}
+    </h2>
+    {children}
+  </section>
+);
 
 const ClassicTemplate = ({ data, accentColor }) => {
+  const p = data.personal_info || {};
+  const ink = inkAccent(accentColor);
+  const experience = entries(data.experience);
+  const projects = entries(data.project);
+  const education = entries(data.education);
+  const certifications = entries(data.certification);
+  const skills = textItems(data.skills);
+  const achievements = textItems(data.achievements);
+  const head = { ink, accentColor };
 
-  return (
-    <div className="max-w-4xl mx-auto p-7 bg-white text-gray-800 leading-relaxed">
-      {/* Header */}
-      <header
-        className="text-center mb-1 pb-2 border-b-2"
-        style={{ borderColor: accentColor }}
-      >
-        <h1 className="text-3xl font-bold" style={{ color: accentColor }}>
-          {data.personal_info?.full_name || "Your Name"}
-        </h1>
-        <p className="uppercase text-zinc-600 font-medium text-xs tracking-widest mb-1">
-          {data?.personal_info?.profession || ""}
-        </p>
-
-        <div className="flex flex-wrap justify-center gap-1 text-sm text-gray-600">
-          {data.personal_info?.email && (
-            <div className="flex items-center gap-1">
-              <a
-                target="_blank"
-                href={`mailto:${data.personal_info?.email}`}
-                className="flex items-center gap-1"
-                rel="noopener noreferrer"
-              >
-                <Mail className="size-4" />
-                <span>{data.personal_info.email}</span>
-              </a>
+  const sections = {
+    summary: data.professional_summary?.trim() && (
+      <Section title={summaryTitle(data)} {...head}>
+        <p className="text-gray-700">{data.professional_summary}</p>
+      </Section>
+    ),
+    experience: experience.length > 0 && (
+      <Section title={isFresher(data) ? "Internships & Experience" : "Professional Experience"} {...head}>
+        <div className="space-y-[10px]">
+          {experience.map((exp, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={dateRange(exp.start_date, exp.end_date, exp.is_current)} dateClassName="text-[12px] text-gray-600">
+                <p className="text-[14px] font-semibold text-gray-900">{exp.position}</p>
+              </EntryHead>
+              {exp.company && <p className="font-medium text-gray-700">{exp.company}</p>}
+              <Bullets text={exp.description} className="text-gray-700" />
             </div>
-          )}
-          {data.personal_info?.phone && (
-            <div className="flex items-center gap-1">
-              <Phone className="size-4" />
-              <span>{data.personal_info.phone}</span>
-            </div>
-          )}
-          {data.personal_info?.location && (
-            <div className="flex items-center gap-1">
-              <MapPin className="size-4" />
-              <span>{data.personal_info.location}</span>
-            </div>
-          )}
-          {data.personal_info?.linkedin && (
-            <div className="flex items-center gap-1">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={toHref(data.personal_info.linkedin)}
-                className="flex items-center gap-1"
-              >
-                <Linkedin className="size-4" />
-                <span className="break-all">
-                  LinkedIn
-                </span>
-              </a>
-            </div>
-          )}
-          {data.personal_info?.github && (
-            <div className="flex items-center gap-1">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={toHref(data.personal_info.github)}
-                className="flex items-center gap-1"
-              >
-                <Github className="size-4" />
-                <span className="break-all">
-                  GitHub
-                </span>
-              </a>
-            </div>
-          )}
-          {data.personal_info?.website && (
-            <div className="flex items-center gap-1">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={toHref(data.personal_info.website)}
-                className="flex items-center gap-1"
-              >
-                <Globe className="size-4" />
-                <span className="break-all">
-                  Website
-                </span>
-              </a>
-            </div>
-          )}
-          {/* Extra links added in the builder (portfolio, LeetCode, …) */}
-          {(data.links || []).filter((link) => link.url).map((link, i) => (
-            <div key={i} className="flex items-center gap-1">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={toHref(link.url)}
-                className="flex items-center gap-1"
-              >
-                <Link2 className="size-4" />
-                <span className="break-all">
-                  {link.label || displayLink(link.url)}
-                </span>
-              </a>
-            </div>
-          
           ))}
         </div>
+      </Section>
+    ),
+    project: projects.length > 0 && (
+      <Section title="Projects" {...head}>
+        <div className="space-y-[10px]">
+          {projects.map((proj, i) => (
+            <div key={i} data-keep>
+              <ProjectTitle proj={proj} color={ink} className="text-[14px] font-semibold text-gray-900" />
+              <Bullets text={proj.description} className="text-gray-700" />
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+    education: education.length > 0 && (
+      <Section title="Education" {...head}>
+        <div className="space-y-[10px]">
+          {education.map((edu, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={formatMonth(edu.graduation_date)} dateClassName="text-[12px] text-gray-600">
+                <p className="text-[14px] font-semibold text-gray-900">{degreeText(edu)}</p>
+              </EntryHead>
+              {(edu.institution || edu.gpa) && (
+                <p className="text-gray-700">
+                  {edu.institution}
+                  {edu.gpa && <span className="text-gray-600">{edu.institution ? " · " : ""}GPA: {edu.gpa}</span>}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+    skills: skills.length > 0 && (
+      <Section title="Core Skills" {...head}>
+        <p className="text-gray-700">{skills.join("  •  ")}</p>
+      </Section>
+    ),
+    certification: certifications.length > 0 && (
+      <Section title="Certifications" {...head}>
+        <div className="space-y-[6px]">
+          {certifications.map((cert, i) => (
+            <CertLine key={i} cert={cert} color={ink} dateClassName="text-[12px] text-gray-600" />
+          ))}
+        </div>
+      </Section>
+    ),
+    achievements: achievements.length > 0 && (
+      <Section title="Achievements" {...head}>
+        <Bullets items={achievements} className="text-gray-700" />
+      </Section>
+    ),
+  };
+
+  return (
+    <div className="bg-white px-12 py-10 text-[13px] leading-[1.45] text-gray-800">
+      <header className="border-b-2 pb-3 text-center" style={{ borderColor: accentColor }}>
+        <h1 className="text-[28px] font-bold leading-tight" style={{ color: ink }}>
+          {p.full_name || "Your Name"}
+        </h1>
+        {p.profession && <p className="mt-0.5 text-[14px] font-medium uppercase tracking-[0.12em] text-gray-600">{p.profession}</p>}
+        <ContactLine data={data} center className="mt-2 text-[12px] text-gray-700" />
       </header>
 
-      {/* Professional Summary */}
-      {data.professional_summary && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            {isFresher(data) ? "CAREER OBJECTIVE" : "PROFESSIONAL SUMMARY"}
-          </h2>
-          <p className="text-gray-700 leading-relaxed text-sm">
-            {data.professional_summary}
-          </p>
-        </section>
-      )}
-
-      {/* Experience */}
-      {data.experience && data.experience.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            PROFESSIONAL EXPERIENCE
-          </h2>
-
-          <div className="space-y-2">
-            {data.experience.map((exp, index) => (
-              <div
-                key={index}
-                className="border-l-3 pl-4"
-                style={{ borderColor: accentColor }}
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-semibold text-gray-900">
-                      {exp.position}
-                    </h3>
-                    <p className="text-gray-700 font-medium text-sm">
-                      {exp.company}
-                    </p>
-                  </div>
-                  <div className="text-right text-xs text-gray-600">
-                    <p>
-                      {formatMonth(exp.start_date)} -{" "}
-                      {exp.is_current ? "Present" : formatMonth(exp.end_date)}
-                    </p>
-                  </div>
-                </div>
-                {exp.description && (
-                  <div className="text-gray-700 leading-relaxed whitespace-pre-line text-sm">
-                    {exp.description}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Projects */}
-      {data.project && data.project.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            PROJECTS
-          </h2>
-
-          <ul className="space-y-1">
-            {data.project.map((proj, index) => (
-              <div
-                key={index}
-                className="flex justify-between items-start border-l-3 border-gray-300 pl-4"
-              >
-                <div>
-                  <li className="font-semibold text-gray-800">
-                    {proj.name}
-                    {proj.link && (
-                      <a
-                        href={toHref(proj.link)}
-                        target="_blank"
-                        className="font-light cursor-pointer"
-                        style={{ color: accentColor }}
-                      >
-                        {" "}
-                        Link
-                      </a>
-                    )}
-                  </li>
-                  <p className="text-gray-600 text-sm">{proj.description}</p>
-                </div>
-              </div>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {/* Education */}
-      {data.education && data.education.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            EDUCATION
-          </h2>
-
-          <div>
-            {data.education.map((edu, index) => (
-              <div key={index} className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-semibold text-gray-900">
-                    {edu.degree} {edu.field && `in ${edu.field}`}
-                  </h3>
-                  <p className="text-gray-700 text-sm">{edu.institution}</p>
-                  {edu.gpa && (
-                    <p className="text-sm text-gray-600">GPA: {edu.gpa}</p>
-                  )}
-                </div>
-                <div className="text-sm text-gray-600">
-                  <p>{formatMonth(edu.graduation_date)}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Skills */}
-      {data.skills && data.skills.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            CORE SKILLS
-          </h2>
-
-          <div className="flex gap-1 flex-wrap">
-            {data.skills.map((skill, index) => (
-              <div key={index} className="text-gray-700 text-sm">
-                • {skill}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* CERTIFICATIONS (NEW SECTION) */}
-      {data.certification && data.certification.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-            CERTIFICATIONS
-          </h2>
-
-          <div className="space-y-1">
-            {data.certification.map((cert, index) => {
-              return (
-                <div key={index} className="flex items-start">
-                  <div className="grow">
-                    <div className="flex justify-between items-start text-sm">
-                      <h3 className="text-gray-900 font-medium leading-tight">
-                        {cert.credential_url ? (
-                          <div className="flex items-center">
-                            {cert.certificate_name}
-
-                            <p className="text-sm text-gray-700 italic ml-1">
-                              {cert.issuer}
-                            </p>
-                            <a
-                              href={toHref(cert.credential_url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <ExternalLink
-                                size={12}
-                                className="ml-1 opacity-75 shrink-0"
-                              />
-                            </a>
-                          </div>
-                        ) : (
-                          cert.certificate_name
-                        )}
-                      </h3>
-                      <p className="text-sm text-gray-500 shrink-0">
-                        {formatMonth(cert.issue_date)}
-                      </p>
-                    </div>
-
-                    {cert.description && (
-                      <p className="text-gray-700 leading-relaxed text-sm">
-                        {cert.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {data.achievements?.length > 0 && (
-        <section className="mb-1">
-          <h2 className="text-lg font-semibold" style={{ color: accentColor }}>
-                    ACHIEVEMENTS
-                  </h2>
-          <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
-            {data.achievements.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {sectionOrder(data, ORDER).map((key) => (
+        <Fragment key={key}>{sections[key]}</Fragment>
+      ))}
     </div>
   );
 };

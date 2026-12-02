@@ -7,9 +7,9 @@
  */
 import { MenuIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import Logo from "../ui/Logo";
+import useSignedIn from "../../lib/useSignedIn";
 
 // In-page anchors; each must match a section id on the landing page.
 const LINKS = [
@@ -22,7 +22,7 @@ const LINKS = [
 
 const SiteNav = () => {
   const [open, setOpen] = useState(false);
-  const { user } = useSelector((state) => state.auth);
+  const user = useSignedIn();
 
   // While the full-screen menu is open: Escape closes it, and the page behind
   // is locked so touch scrolling doesn't move the (hidden) landing page. The

@@ -30,49 +30,49 @@ export const TEMPLATES = [
   {
     id: "classic",
     name: "Classic",
-    description: "Traditional centred header and clear, ruled sections.",
+    description: "Traditional centred header with clear, ruled sections.",
     component: ClassicTemplate,
   },
   {
     id: "modern",
     name: "Modern",
-    description: "Bold colour band header with contemporary rhythm.",
+    description: "Bold colour-band header, dated entries and skill pills.",
     component: ModernTemplate,
   },
   {
     id: "minimal-image",
     name: "Portrait",
-    description: "Sidebar layout with a profile photograph.",
+    description: "Round profile photo, with contact and skills in a side column.",
     component: MinimalImageTemplate,
   },
   {
     id: "minimal",
     name: "Minimal",
-    description: "Light type and generous whitespace.",
+    description: "Light headings, plain text and generous whitespace.",
     component: MinimalTemplate,
   },
   {
     id: "creativeVisual",
     name: "Creative Visual",
-    description: "Timelines and accent details for creative roles.",
+    description: "Experience timeline, project cards and accent details for creative roles.",
     component: CreativeVisualTemplate,
   },
   {
     id: "minimalist",
     name: "Minimalist",
-    description: "Structured blocks with bold section titles.",
+    description: "Centred header with bold section titles on tinted bands.",
     component: MinimalistTemplate,
   },
   {
     id: "modernProTemplate",
     name: "Executive",
-    description: "Senior, two-column layout with strong ATS compatibility.",
+    description: "Senior two-column layout with an optional photo.",
     component: ModernProTemplate,
   },
   {
     id: "corporateATSTemplate",
     name: "Corporate ATS",
-    description: "Optimised for applicant-tracking systems and keywords.",
+    description: "Plain single column with no photo or icons, for applicant-tracking systems.",
     component: CorporateATSTemplate,
   },
   {
@@ -97,7 +97,7 @@ export const TEMPLATES = [
   {
     id: "compact",
     name: "Compact",
-    description: "Dense, ATS-friendly layout that fits more on one page.",
+    description: "Dense, ATS-friendly single column that fits more on one page.",
     component: CompactTemplate,
   },
 ];

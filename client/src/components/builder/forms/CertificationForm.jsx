@@ -1,19 +1,24 @@
 /**
  * Builder section: certifications (resume field `certification`).
  * Controlled list editor — receives the array as `data` and reports every
- * change as a new array via `onChange`. Rendered by ResumeBuilder.
+ * change via `onChange` (a new array, or an updater for Undo). Rendered by ResumeBuilder.
  */
 import { ShieldCheck } from "lucide-react";
-import { AddButton, EmptyState, Field, ItemCard, SectionHeader } from "../FormParts";
+import { AddButton, EmptyState, Field, ItemCard, MonthField, SectionHeader } from "../FormParts";
+import { entryKey, moveItem, newUid, removeWithUndo } from "../listHelpers";
 
-// issue_date is stored as a Date on the server; the month input needs "YYYY-MM".
-const toMonth = (value) => (value ? String(value).slice(0, 7) : "");
+// issue_date is stored as a Date on the server ("2024-03-01T00:00:00.000Z");
+// the month input needs "YYYY-MM". Only values that start like a date are
+// shortened — anything else is passed through untouched, so typing a date in
+// a browser without a month picker (where this is a plain text box) still works.
+const toMonth = (value) => {
+  const text = value ? String(value) : "";
+  return /^\d{4}-\d{2}/.test(text) ? text.slice(0, 7) : text;
+};
 
 const CertificationForm = ({ data = [], onChange }) => {
   const addCertification = () =>
-    onChange([...data, { certificate_name: "", description: "", issuer: "", issue_date: "", credential_url: "" }]);
-
-  const removeCertification = (index) => onChange(data.filter((_, i) => i !== index));
+    onChange([...data, { uid: newUid(), certificate_name: "", description: "", issuer: "", issue_date: "", credential_url: "" }]);
 
   // Immutable update of one field of one entry.
   const updateCertification = (index, field, value) => {
@@ -35,7 +40,14 @@ const CertificationForm = ({ data = [], onChange }) => {
       ) : (
         <div className="space-y-4">
           {data.map((certification, index) => (
-            <ItemCard key={index} index={index} label="Certificate" onRemove={() => removeCertification(index)}>
+            <ItemCard
+              key={entryKey(certification, index)}
+              index={index}
+              count={data.length}
+              label="Certificate"
+              onRemove={() => removeWithUndo({ list: data, index, onChange, name: `Certificate ${index + 1}` })}
+              onMove={(from, to) => onChange(moveItem(data, from, to))}
+            >
               <div className="grid gap-3 md:grid-cols-2">
                 <Field label="Certificate">
                   <input
@@ -61,14 +73,11 @@ const CertificationForm = ({ data = [], onChange }) => {
                     placeholder="https://…"
                   />
                 </Field>
-                <Field label="Issued">
-                  <input
-                    type="month"
-                    className="field"
-                    value={toMonth(certification.issue_date)}
-                    onChange={(e) => updateCertification(index, "issue_date", e.target.value)}
-                  />
-                </Field>
+                <MonthField
+                  label="Issued"
+                  value={toMonth(certification.issue_date)}
+                  onChange={(v) => updateCertification(index, "issue_date", v)}
+                />
               </div>
               <Field label="Description">
                 <input

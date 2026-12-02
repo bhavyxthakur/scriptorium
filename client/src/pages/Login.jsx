@@ -16,7 +16,8 @@ import { useState } from "react";
 import { useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import api from "../configs/api";
+import api, { errorMessage } from "../configs/api";
+import useTitle from "../lib/useTitle";
 import { login } from "../app/features/authSlice";
 import Logo from "../components/ui/Logo";
 import ScaledResume from "../components/resume/ScaledResume";
@@ -46,6 +47,7 @@ const Login = ({ mode }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const isLogin = state === "login";
+  useTitle(isLogin ? "Log in" : "Sign up");
 
   // Switch forms, keeping what was typed. On /login and /signup the address bar
   // follows along (replace, so Back still leaves the page in one step).
@@ -66,7 +68,7 @@ const Login = ({ mode }) => {
       dispatch(login(data));
       toast.success(isLogin ? "Logged in" : "Account created");
     } catch (error) {
-      const message = error?.response?.data?.message || error.message;
+      const message = errorMessage(error);
       toast.error(message);
       // Signing up with a registered email: switch to Log in, keep the email
       if (!isLogin && /already exists/i.test(message)) {
@@ -85,14 +87,15 @@ const Login = ({ mode }) => {
 
   // Form fields for the current mode; "Full name" is only asked for when signing up.
   const fields = [
-    !isLogin && { name: "name", type: "text", label: "Full name", placeholder: "Jane Smith", autoComplete: "name" },
-    { name: "email", type: "email", label: "Email", placeholder: "you@example.com", autoComplete: "email" },
+    !isLogin && { name: "name", type: "text", label: "Full name", placeholder: "Jane Smith", autoComplete: "name", maxLength: 80 },
+    { name: "email", type: "email", label: "Email", placeholder: "you@example.com", autoComplete: "email", maxLength: 254 },
     {
       name: "password",
       type: "password",
       label: "Password",
       placeholder: isLogin ? "Your password" : "At least 6 characters",
       autoComplete: isLogin ? "current-password" : "new-password",
+      maxLength: 72,
     },
   ].filter(Boolean);
 
@@ -134,8 +137,9 @@ const Login = ({ mode }) => {
               </p>
 
               <div className="mt-8 space-y-4">
-                {fields.map(({ label, ...field }) => (
-                  <label key={field.name} className="block">
+                {fields.map(({ label, ...field }, i) => (
+                  <div key={field.name}>
+                  <label className="block">
                     <span className="label">{label}</span>
                     <span className="relative block">
                       <input
@@ -146,6 +150,8 @@ const Login = ({ mode }) => {
                         className={`field py-2.5 ${field.name === "password" ? "pr-10" : ""}`}
                         autoCapitalize="none"
                         spellCheck={false}
+                        autoFocus={i === 0}
+                        aria-describedby={field.name === "password" && !isLogin ? "password-hint" : undefined}
                         required
                         minLength={field.name === "password" && !isLogin ? 6 : undefined}
                       />
@@ -155,12 +161,19 @@ const Login = ({ mode }) => {
                           onClick={() => setShowPassword((v) => !v)}
                           className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-bone-500 hover:text-bone-100"
                           aria-label={showPassword ? "Hide password" : "Show password"}
+                          aria-pressed={showPassword}
                         >
                           {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                         </button>
                       )}
                     </span>
                   </label>
+                  {field.name === "password" && !isLogin && (
+                    <p id="password-hint" className="mt-1.5 text-xs text-bone-500">
+                      At least 6 characters.
+                    </p>
+                  )}
+                  </div>
                 ))}
               </div>
 

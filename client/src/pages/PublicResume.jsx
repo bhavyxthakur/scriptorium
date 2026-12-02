@@ -5,7 +5,8 @@
  * (private, deleted, bad id, network error) shows the "Resume not found" state.
  * "Download PDF" saves a PDF with clickable links (lib/pdf.js); "Print" uses
  * the browser's print dialog, where print CSS in index.css hides everything
- * except #resume-preview.
+ * except #resume-preview. On narrow screens ResumePreview shrinks the page to
+ * fit instead of re-wrapping it, so phones see the same layout as the PDF.
  */
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";

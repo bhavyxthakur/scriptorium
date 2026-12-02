@@ -18,6 +18,7 @@ const authSlice = createSlice({
     token: null,
     user: null,
     loading: true,
+    bootError: false,
   },
   reducers: {
     // payload: { token, user }
@@ -35,9 +36,18 @@ const authSlice = createSlice({
     setLoading: (state, action) => {
       state.loading = action.payload;
     },
+    // true when a saved session couldn't be checked because the server was
+    // unreachable — AppLayout then offers Retry instead of the Log in form.
+    setBootError: (state, action) => {
+      state.bootError = action.payload;
+    },
+    // payload: user — after editing the profile in Settings.
+    updateUser: (state, action) => {
+      state.user = action.payload;
+    },
   },
 });
 
-export const { login, logout, setLoading } = authSlice.actions;
+export const { login, logout, setLoading, setBootError, updateUser } = authSlice.actions;
 
 export default authSlice.reducer;

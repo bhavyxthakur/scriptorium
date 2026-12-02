@@ -3,13 +3,13 @@
  * copyright line (from configs/brand). Signed-in visitors see a workspace
  * link instead of Log in / Sign up, matching SiteNav. Rendered by pages/Home.
  */
-import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import Logo from "../ui/Logo";
 import { BRAND } from "../../configs/brand";
+import useSignedIn from "../../lib/useSignedIn";
 
 const Footer = () => {
-  const { user } = useSelector((state) => state.auth);
+  const user = useSignedIn();
 
   return (
     <footer className="border-t border-ink-700">

@@ -1,7 +1,8 @@
 /**
  * Fictional demo resume rendered through the real templates for marketing
  * previews: the landing-page Hero and TemplatesShowcase, and the product panel
- * beside the Login form. Never saved or sent to the API.
+ * beside the Login form — and the "start from a finished example" option in
+ * an empty Workspace, which saves a copy to the user's account.
  */
 export const SAMPLE_RESUME = {
   title: "Sample",

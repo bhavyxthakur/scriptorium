@@ -3,9 +3,9 @@
  * explanation beside a static mock-up of an analysis. Rendered by pages/Home.
  */
 import { ArrowRight, Check, X } from "lucide-react";
-import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import ScoreRing from "../ui/ScoreRing";
+import useSignedIn from "../../lib/useSignedIn";
 
 const STEPS = [
   {
@@ -23,7 +23,7 @@ const STEPS = [
 ];
 
 const EnhancerSpotlight = () => {
-  const { user } = useSelector((state) => state.auth);
+  const user = useSignedIn();
   return (
     <section id="enhancer" className="scroll-mt-20 border-y border-ink-700 bg-ink-900/50 py-24">
       <div className="mx-auto grid max-w-7xl items-center gap-14 px-5 md:px-8 lg:grid-cols-2">

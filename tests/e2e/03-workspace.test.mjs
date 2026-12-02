@@ -36,10 +36,13 @@ describe("workspace", () => {
       assert.equal(await sidebarCount(page, "All resumes"), 3);
       assert.equal(await sidebarCount(page, "Unfiled"), 1);
       assert.equal(await sidebarCount(page, "Applications"), 2);
+      // The selected folder is kept in the URL, so the list updates a tick after the click.
+      const articleCount = (n) => page.waitForFunction((count) => document.querySelectorAll("article").length === count, n);
       await page.locator("aside").getByRole("button", { name: "Applications", exact: true }).click();
-      assert.equal(await page.locator("article").count(), 2);
+      await articleCount(2);
+      assert.match(page.url(), /[?&]folder=/, "the selected folder is kept in the URL");
       await page.locator("aside").getByRole("button", { name: "Unfiled", exact: true }).click();
-      assert.equal(await page.locator("article").count(), 1);
+      await articleCount(1);
       await page.getByRole("heading", { name: "Charlie Resume" }).waitFor();
       assert.deepEqual(errors, []);
     } finally {
@@ -109,22 +112,22 @@ describe("workspace", () => {
       };
 
       await menuFor("Charlie Resume");
-      await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Duplicate", exact: true }).click();
       await page.locator("tr").filter({ hasText: "Charlie Resume (copy)" }).waitFor();
 
       await menuFor("Charlie Resume (copy)");
-      await page.getByRole("button", { name: "Rename", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
       await page.getByRole("dialog").getByRole("textbox").fill("Charlie — tailored");
       await page.getByRole("button", { name: "Save title" }).click();
       await page.locator("tr").filter({ hasText: "Charlie — tailored" }).waitFor();
 
       await menuFor("Charlie — tailored");
-      await page.getByRole("button", { name: "Move to folder", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Move to folder", exact: true }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Applications" }).click();
       await toast(page, "Filed in Applications");
 
       await menuFor("Alpha Resume");
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
       await page.locator("tr").filter({ hasText: "Alpha Resume" }).waitFor({ state: "detached" });
 

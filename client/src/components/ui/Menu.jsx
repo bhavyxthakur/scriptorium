@@ -11,13 +11,25 @@ import { useEffect, useRef, useState } from "react";
 const Menu = ({ items, align = "right", buttonClassName = "" }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const buttonRef = useRef(null);
 
   // While open, any mousedown outside the menu closes it.
   useEffect(() => {
     if (!open) return;
     const close = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    // Escape closes the menu and puts focus back on its button.
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   return (
@@ -25,16 +37,19 @@ const Menu = ({ items, align = "right", buttonClassName = "" }) => {
     // click would otherwise open the builder.
     <div ref={ref} className="relative" onClick={(e) => e.stopPropagation()}>
       <button
+        ref={buttonRef}
         onClick={() => setOpen((o) => !o)}
         className={`rounded-md p-1.5 text-bone-300 hover:bg-ink-700 hover:text-silver-300 transition-colors ${buttonClassName}`}
         aria-label="More actions"
         aria-expanded={open}
+        aria-haspopup="menu"
       >
         <MoreHorizontal className="size-4" />
       </button>
 
       {open && (
         <div
+          role="menu"
           className={`panel absolute z-30 mt-1 w-52 py-1.5 text-sm ${
             align === "right" ? "right-0" : "left-0"
           }`}
@@ -44,6 +59,7 @@ const Menu = ({ items, align = "right", buttonClassName = "" }) => {
             .map(({ label, icon: Icon, onClick, danger }) => (
               <button
                 key={label}
+                role="menuitem"
                 onClick={() => {
                   setOpen(false);
                   onClick();

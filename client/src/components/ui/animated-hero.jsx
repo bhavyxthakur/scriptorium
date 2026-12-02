@@ -12,9 +12,9 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, LogIn, MoveRight } from "lucide-react";
-import { useSelector } from "react-redux";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import useSignedIn from "../../lib/useSignedIn";
 
 // Words that complete "Build a resume that gets you …". The first one is the
 // static word shown with reduced motion and the one read by screen readers.
@@ -24,7 +24,7 @@ const ROTATE_EVERY_MS = 2000;
 function Hero() {
   const [titleNumber, setTitleNumber] = useState(0);
   const reduceMotion = useReducedMotion();
-  const { user } = useSelector((state) => state.auth);
+  const user = useSignedIn();
 
   useEffect(() => {
     if (reduceMotion) return;

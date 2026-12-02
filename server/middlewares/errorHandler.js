@@ -9,9 +9,17 @@
 import mongoose from "mongoose";
 import multer from "multer";
 import { HttpError } from "../utils/httpError.js";
+import { MAX_PHOTO_MB } from "../configs/multer.js";
+
+const DB_UNAVAILABLE = "Database unavailable. Please try again shortly.";
+
+/** The database could not be reached (down, network problem, or a query queued while disconnected). */
+const isDatabaseUnavailable = (err) =>
+  ["MongooseServerSelectionError", "MongoServerSelectionError", "MongoNetworkError", "MongoNetworkTimeoutError"].includes(err?.name) ||
+  /buffering timed out/i.test(err?.message || "");
 
 const MULTER_MESSAGES = {
-  LIMIT_FILE_SIZE: [413, "Photo is too large (maximum 5 MB)"],
+  LIMIT_FILE_SIZE: [413, `Photo is too large (maximum ${MAX_PHOTO_MB} MB). Please choose a smaller image.`],
   LIMIT_FIELD_VALUE: [413, "Request is too large"],
   LIMIT_FIELD_KEY: [400, "Invalid form field"],
   LIMIT_UNEXPECTED_FILE: [400, "Unexpected file field"],
@@ -33,6 +41,8 @@ const describe = (err) => {
     const first = Object.values(err.errors)[0];
     return [400, first?.kind === "maxlength" ? `"${first.path}" is too long` : `Invalid value for "${first?.path}"`];
   }
+
+  if (isDatabaseUnavailable(err)) return [503, DB_UNAVAILABLE];
 
   // Duplicate key (e.g. two sign-ups with the same email at the same moment)
   if (err.code === 11000) return [409, "That already exists"];

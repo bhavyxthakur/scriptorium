@@ -3,11 +3,15 @@
  * mistyped or outdated link shows a clear message instead of a blank screen.
  * Styled like the "Resume not found" state in PublicResume.
  */
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, LayoutGrid } from "lucide-react";
 import { Link } from "react-router-dom";
 import Logo from "../components/ui/Logo";
+import useTitle from "../lib/useTitle";
+import useSignedIn from "../lib/useSignedIn";
 
 const NotFound = () => {
+  useTitle("Page not found");
+  const signedIn = useSignedIn();
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-5 text-center">
       <Logo />
@@ -16,9 +20,16 @@ const NotFound = () => {
       <p className="mt-3 max-w-sm text-bone-500">
         The page you're looking for doesn't exist or has moved. Check the address, or head back home.
       </p>
-      <Link to="/" className="btn btn-primary mt-8">
-        <ArrowLeft className="size-4" /> Return home
-      </Link>
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
+        {signedIn && (
+          <Link to="/app" className="btn btn-primary">
+            <LayoutGrid className="size-4" /> Go to workspace
+          </Link>
+        )}
+        <Link to="/" className={`btn ${signedIn ? "btn-ghost" : "btn-primary"}`}>
+          <ArrowLeft className="size-4" /> Return home
+        </Link>
+      </div>
     </div>
   );
 };

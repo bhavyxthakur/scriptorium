@@ -60,7 +60,7 @@ describe("image upload without ImageKit configured", () => {
     assertJson(res);
   });
 
-  test("authenticated upload → clean JSON error mentioning photo uploads not configured (no crash)", async (t) => {
+  test("authenticated upload → the text is saved, the failed photo comes back as a warning (no crash)", async () => {
     const u = await newUser();
     const r = await newResume(u.token, "Photo", FULL_RESUME);
     const before = await rawResume(r._id);
@@ -68,17 +68,27 @@ describe("image upload without ImageKit configured", () => {
       token: u.token,
       form: photoForm(r._id, { ...FULL_RESUME, title: "Changed with photo" }, PNG_1PX),
     });
-    assert.ok(res.status >= 400 && res.status < 600 && res.status !== 500, `${res.status} ${res.text}`);
+    // A photo failure must not discard the user's typing: 200 + warning.
+    assert.equal(res.status, 200, res.text);
     assertJson(res);
-    assert.match(res.body.message, /photo uploads are not configured/i);
+    assert.match(res.body.warning, /photo uploads are not configured/i);
+    assert.equal(res.body.resume.title, "Changed with photo");
     const after = await rawResume(r._id);
-    t.diagnostic(
-      `status ${res.status}; other resume data in the same request ${after.title === before.title ? "was NOT saved (all-or-nothing)" : "WAS saved"}`
-    );
-    // No half-save: either everything applied or nothing did.
-    assert.equal(after.title, before.title, "resume data partially saved despite the failed upload");
+    assert.equal(after.title, "Changed with photo", "text fields were not saved");
+    assert.equal(after.personal_info.image, before.personal_info.image, "photo must be unchanged");
     // the API is still healthy afterwards
     assert.equal((await call("GET", "/api/health")).status, 200);
+  });
+
+  test("the size limit is 4 MB (under Vercel's 4.5 MB request limit) and says so", async () => {
+    const u = await newUser();
+    const r = await newResume(u.token);
+    const res = await call("PUT", "/api/resumes/update", {
+      token: u.token,
+      form: photoForm(r._id, {}, Buffer.alloc(4 * 1024 * 1024 + 1, 0x41)),
+    });
+    assert.equal(res.status, 413, res.text);
+    assert.match(res.body.message, /maximum 4 MB/);
   });
 
   test("non-image files are rejected by type before any upload attempt", async () => {

@@ -18,6 +18,9 @@ const FolderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Folder lists are per user, sorted by name; name-clash checks also filter by user.
+FolderSchema.index({ userId: 1, name: 1 });
+
 const Folder = mongoose.model("Folder", FolderSchema);
 
 export default Folder;

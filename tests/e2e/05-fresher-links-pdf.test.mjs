@@ -183,6 +183,9 @@ describe("PDF download", () => {
       assert.equal(name, "Priya_Sharma_Resume.pdf");
       assert.ok(text.startsWith("%PDF-"), "is a PDF");
       assert.ok(pdfPageCount(bytes) >= 2, `expected 2+ pages, got ${pdfPageCount(bytes)}`);
+      // The preview's page-count badge predicts the PDF.
+      const badge = await page.locator('span[title="Pages in the downloaded PDF"]').innerText();
+      assert.equal(badge, `${pdfPageCount(bytes)} pages`, "preview page count matches the PDF");
       for (const url of ["https://leetcode.com/u/priya", "https://linkedin.com/in/priya", "mailto:priya@example.test", "https://example.test/eats"]) {
         assert.ok(text.includes(`/URI (${url})`), `clickable link missing: ${url}`);
       }

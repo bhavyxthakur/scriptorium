@@ -6,7 +6,8 @@
  *   /login, /signup        account pages (signed-in visitors go on to /app)
  *   /app                   workspace dashboard   ┐ wrapped in AppLayout, which
  *   /app/builder/:id       resume editor         │ shows the Log in screen until
- *   /app/enhance/:id       AI review             ┘ a user is signed in
+ *   /app/enhance/:id       AI review             │ a user is signed in
+ *   /app/settings          account settings      ┘
  *   /view/:id              read-only public resume (no auth)
  *   *                      "Page not found"
  *
@@ -23,9 +24,10 @@ import AuthPage from "./pages/AuthPage";
 import Layout from "./pages/AppLayout";
 import NotFound from "./pages/NotFound";
 import Loader from "./components/ui/Loader";
+import RouteError from "./components/ui/RouteError";
 import { useDispatch } from "react-redux";
 import api from "./configs/api";
-import { login, logout, setLoading } from "./app/features/authSlice";
+import { login, logout, setBootError, setLoading } from "./app/features/authSlice";
 import { useEffect } from "react";
 import { Toaster } from "react-hot-toast";
 
@@ -56,6 +58,19 @@ const RootLayout = () => {
     navigate(location.pathname, { replace: true, state: null });
   }, [location, dispatch, navigate]);
 
+  // Keep tabs in step: logging out in another tab signs this one out too, and
+  // logging in (possibly as someone else) there reloads this tab so it never
+  // shows one account while sending another account's token.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== "token" || e.oldValue === e.newValue) return;
+      if (e.newValue) window.location.reload();
+      else dispatch(logout());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [dispatch]);
+
   // Auth bootstrap: on first load, exchange a token saved by a previous visit
   // for the user profile. `auth.loading` starts true, so AppLayout shows a
   // spinner (not the Login screen) until this finishes; it is cleared in
@@ -79,6 +94,9 @@ const RootLayout = () => {
       } catch (error) {
         const status = error?.response?.status;
         if (status === 401 || status === 404) localStorage.removeItem("token");
+        // Server unreachable or failing: the session may well be valid, so
+        // don't present the Log in form as if the user had been signed out.
+        else dispatch(setBootError(true));
         console.log(error.message);
       } finally {
         dispatch(setLoading(false));
@@ -107,6 +125,8 @@ const router = createBrowserRouter([
     element: <RootLayout />,
     // Shown while a lazily loaded page is fetched on the very first visit.
     hydrateFallbackElement: <Loader />,
+    // A page that fails to load (e.g. its code changed in a redeploy) or crashes.
+    errorElement: <RouteError />,
     children: [
       { path: "/", element: <Home /> },
       { path: "login", element: <AuthPage mode="login" /> },
@@ -118,6 +138,7 @@ const router = createBrowserRouter([
           { index: true, lazy: page(() => import("./pages/Workspace")) },
           { path: "builder/:resumeId", lazy: page(() => import("./pages/ResumeBuilder")) },
           { path: "enhance/:resumeId", lazy: page(() => import("./pages/Enhancer")) },
+          { path: "settings", lazy: page(() => import("./pages/Settings")) },
         ],
       },
       { path: "view/:resumeId", lazy: page(() => import("./pages/PublicResume")) },

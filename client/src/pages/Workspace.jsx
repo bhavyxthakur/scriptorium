@@ -7,11 +7,12 @@
  * dragging them onto a folder.
  *
  * All data is loaded once on mount and then kept in sync locally from each API
- * response, so the list updates without refetching.
+ * response, so the list updates without refetching. The selected folder, search
+ * and sort are kept in the URL. Shortcuts: "/" focuses search, "N" starts a new resume.
  */
-import { FilePlus2, LayoutGrid, List, Search, Sparkles, UploadCloud } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { BookOpen, CloudOff, FilePlus2, LayoutGrid, List, Loader2, RotateCw, Search, Sparkles, UploadCloud } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import toast from "react-hot-toast";
 import api, { errorMessage } from "../configs/api";
@@ -25,7 +26,8 @@ import {
   RenameModal,
   UploadResumeModal,
 } from "../components/workspace/WorkspaceModals";
-import Loader from "../components/ui/Loader";
+import useTitle from "../lib/useTitle";
+import { SAMPLE_RESUME } from "../configs/sampleResume";
 
 // Read a UI preference from localStorage; storage can throw (e.g. blocked
 // cookies / private mode), in which case the default is used.
@@ -45,16 +47,73 @@ const byName = (a, b) => (a || "").localeCompare(b || "", undefined, { sensitivi
 // returned them in and after every create / rename.
 const sortFolders = (list) => [...list].sort((a, b) => byName(a.name, b.name));
 
+// Placeholder layout while the workspace loads: header, sidebar and a grid of
+// card shapes, so the page doesn't jump when the real content arrives.
+const WorkspaceSkeleton = () => (
+  <div className="mx-auto max-w-[1500px] animate-pulse px-5 py-8 md:px-8" aria-busy="true" aria-label="Loading your workspace">
+    <div className="pb-8">
+      <div className="h-7 w-56 rounded bg-ink-800" />
+      <div className="mt-2 h-4 w-40 rounded bg-ink-800/70" />
+    </div>
+    <div className="grid gap-8 lg:grid-cols-[260px_1fr]">
+      <div className="panel h-64" />
+      <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i}>
+            <div className="aspect-[8.5/11] rounded-md bg-ink-800" />
+            <div className="mt-3 h-4 w-3/4 rounded bg-ink-800" />
+            <div className="mt-1.5 h-3 w-1/2 rounded bg-ink-800/70" />
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
 const Workspace = () => {
   const { user } = useSelector((state) => state.auth);
   const navigate = useNavigate();
 
+  useTitle("Workspace");
+
   const [resumes, setResumes] = useState([]);
   const [folders, setFolders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [active, setActive] = useState("all"); // "all" | "unfiled" | folderId
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("updated");
+  const [loadError, setLoadError] = useState(null);
+  // Selected folder, search and sort live in the URL (?folder=&q=&sort=), so
+  // they survive a trip to the builder and back, and Back/Forward work.
+  const [params, setParams] = useSearchParams();
+  const requestedFolder = params.get("folder") || "all";
+  // The search box is local state so typing is instant; it is mirrored to ?q=
+  // (below) without waiting on the router for every keystroke.
+  const [query, setQuery] = useState(() => params.get("q") || "");
+  const sort = params.get("sort") || "updated";
+  const setParam = useCallback(
+    (key, value, fallback) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (!value || value === fallback) next.delete(key);
+          else next.set(key, value);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  const setActive = useCallback((v) => setParam("folder", v, "all"), [setParam]);
+  const setSort = (v) => setParam("sort", v, "updated");
+  const searchRef = useRef(null);
+  useEffect(() => {
+    // Only touch the URL when the search really changed: a no-op replace would
+    // still navigate, and could cancel a navigation started meanwhile (e.g.
+    // opening a resume right after the page loads).
+    const current = new URLSearchParams(window.location.search).get("q") || "";
+    if (current === query.trim()) return;
+    const t = setTimeout(() => setParam("q", query.trim(), ""), 300);
+    return () => clearTimeout(t);
+  }, [query, setParam]);
+  const [creatingExample, setCreatingExample] = useState(false);
   const [view, setView] = useState(() => readPref("archive-view", "grid")); // "grid" | "list", remembered per browser
   const [modal, setModal] = useState(null); // { type, resume?, folder? }
 
@@ -62,23 +121,50 @@ const Workspace = () => {
   const closeModal = useCallback(() => setModal(null), []);
 
   // Resumes and folders are independent requests, so fetch them in parallel.
+  // A failure shows an error panel with Retry — never the "no resumes yet"
+  // state, which would suggest the user's work had gone.
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [resumeRes, folderRes] = await Promise.all([api.get("/api/users/resumes"), api.get("/api/folders")]);
+      setResumes(resumeRes.data.resumes);
+      setFolders(sortFolders(folderRes.data.folders));
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    const load = async () => {
-      try {
-        const [resumeRes, folderRes] = await Promise.all([
-          api.get("/api/users/resumes"),
-          api.get("/api/folders"),
-        ]);
-        setResumes(resumeRes.data.resumes);
-        setFolders(sortFolders(folderRes.data.folders));
-      } catch (error) {
-        toast.error(errorMessage(error));
-      } finally {
-        setLoading(false);
+    load();
+  }, [load]);
+
+  // Keyboard shortcuts: "/" focuses search, "N" opens New resume. Ignored while
+  // typing in a field or when a dialog is open; Escape in search clears it.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (modal || e.ctrlKey || e.metaKey || e.altKey) return;
+      const typing = e.target.closest?.("input, textarea, select, [contenteditable=true]");
+      if (typing) {
+        if (e.key === "Escape" && e.target === searchRef.current) {
+          setQuery("");
+          searchRef.current.blur();
+        }
+        return;
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setModal({ type: "create" });
       }
     };
-    load();
-  }, []);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   useEffect(() => {
     try {
@@ -89,6 +175,9 @@ const Workspace = () => {
   }, [view]);
 
   const folderById = useMemo(() => Object.fromEntries(folders.map((f) => [f._id, f])), [folders]);
+  // "all" | "unfiled" | folderId; a stale ?folder= (deleted folder) falls back to All.
+  const active =
+    requestedFolder === "unfiled" || folderById[requestedFolder] ? requestedFolder : "all";
 
   // Sidebar badge counts, keyed "all" | "unfiled" | folderId. A resume whose
   // folderId points at a folder that no longer exists counts as Unfiled, so it
@@ -168,6 +257,23 @@ const Workspace = () => {
     }
   };
 
+  // First-run shortcut: a new resume pre-filled with the fictional example, so a
+  // new user can see a finished resume and edit it rather than start blank.
+  const createExample = async () => {
+    if (creatingExample) return;
+    setCreatingExample(true);
+    try {
+      const { data } = await api.post("/api/resumes/create", { title: "Example resume", resume_type: "standard" });
+      // eslint-disable-next-line no-unused-vars
+      const { title, ...content } = SAMPLE_RESUME;
+      await api.put("/api/resumes/update", { resumeId: data.resume._id, resumeData: content });
+      navigate(`/app/builder/${data.resume._id}`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+      setCreatingExample(false);
+    }
+  };
+
   // PDF import: text is extracted in the browser, then the API has the AI
   // parse it into a new resume, which is opened in the builder for review.
   const uploadResume = async ({ title, file, folderId }) => {
@@ -207,7 +313,23 @@ const Workspace = () => {
   const actions = {
     open: (r) => navigate(`/app/builder/${r._id}`),
     enhance: (r) => navigate(`/app/enhance/${r._id}`),
-    viewPublic: (r) => window.open(`/view/${r._id}`, "_blank"),
+    viewPublic: (r) => window.open(`/view/${r._id}`, "_blank", "noopener"),
+    copyLink: async (r) => {
+      try {
+        await navigator.clipboard.writeText(`${window.location.origin}/view/${r._id}`);
+        toast.success("Share link copied");
+      } catch {
+        toast.error("Couldn't copy the link — open the public page and copy it from the address bar");
+      }
+    },
+    toggleVisibility: async (r) => {
+      try {
+        await updateResume(r._id, { public: !r.public });
+        toast.success(r.public ? "Resume is now private" : "Resume is public — anyone with the link can view it");
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    },
     rename: (r) => setModal({ type: "rename", resume: r }),
     move: (r) => setModal({ type: "move", resume: r }),
     remove: (r) => setModal({ type: "delete", resume: r }),
@@ -250,13 +372,28 @@ const Workspace = () => {
       setResumes((list) => list.map((r) => (r.folderId === folder._id ? { ...r, folderId: null } : r)));
       if (active === folder._id) setActive("all");
       toast.success("Folder deleted");
+      closeModal();
     } catch (error) {
       toast.error(errorMessage(error));
     }
-    closeModal();
   };
 
-  if (loading) return <Loader />;
+  if (loading) return <WorkspaceSkeleton />;
+
+  if (loadError) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center px-5 py-24 text-center">
+        <div className="grid size-12 place-items-center rounded-lg bg-accent-500/10 ring-1 ring-accent-500/30">
+          <CloudOff className="size-5 text-accent-400" />
+        </div>
+        <h1 className="heading mt-6 text-2xl">Couldn't load your workspace</h1>
+        <p className="mt-2 text-sm text-bone-500">{loadError} Your resumes are safe.</p>
+        <button onClick={load} className="btn btn-primary mt-7">
+          <RotateCw className="size-4" /> Try again
+        </button>
+      </div>
+    );
+  }
 
   // No stray ", " when the account has no (or a blank) name.
   const firstName = user?.name?.trim().split(/\s+/)[0];
@@ -297,16 +434,22 @@ const Workspace = () => {
           <div className="mb-6 flex flex-wrap items-center gap-3">
             <h2 className="mr-auto text-base font-semibold text-bone-50">
               {activeLabel}
-              <span className="ml-2 font-sans text-sm text-bone-700">{visible.length}</span>
+              <span className="ml-2 font-sans text-sm text-bone-500">{visible.length}</span>
             </h2>
-            <label className="relative">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-bone-700" />
+            <label className="relative w-full sm:w-auto">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-bone-500" />
               <input
-                className="field w-56 py-2 pl-9"
+                ref={searchRef}
+                type="search"
+                className="field w-full py-2 pl-9 pr-9 sm:w-56"
                 placeholder="Search resumes…"
+                aria-label="Search resumes"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-ink-600 px-1.5 text-[0.65rem] text-bone-500 sm:block pointer-coarse:hidden">
+                /
+              </kbd>
             </label>
             <select className="field w-auto py-2" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
               <option value="updated">Last edited</option>
@@ -345,7 +488,7 @@ const Workspace = () => {
                   : "Create a resume from scratch, or upload an existing PDF and the AI will do the typing."}
               </p>
               {!query && (
-                <div className="mt-7 flex gap-3">
+                <div className="mt-7 flex flex-wrap justify-center gap-3">
                   <button onClick={() => setModal({ type: "upload" })} className="btn btn-ghost">
                     <UploadCloud className="size-4" /> Upload PDF
                   </button>
@@ -353,6 +496,16 @@ const Workspace = () => {
                     <FilePlus2 className="size-4" /> New resume
                   </button>
                 </div>
+              )}
+              {!query && resumes.length === 0 && (
+                <button
+                  onClick={createExample}
+                  disabled={creatingExample}
+                  className="mt-5 inline-flex items-center gap-1.5 text-sm text-bone-500 underline-offset-4 hover:text-bone-100 hover:underline"
+                >
+                  {creatingExample ? <Loader2 className="size-4 animate-spin" /> : <BookOpen className="size-4" />}
+                  Or start from a finished example
+                </button>
               )}
             </div>
           ) : view === "grid" ? (
@@ -443,10 +596,10 @@ const Workspace = () => {
               await api.delete(`/api/resumes/delete/${modal.resume._id}`);
               setResumes((list) => list.filter((r) => r._id !== modal.resume._id));
               toast.success("Resume deleted");
+              closeModal();
             } catch (error) {
               toast.error(errorMessage(error));
             }
-            closeModal();
           }}
         />
       )}

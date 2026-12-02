@@ -12,14 +12,16 @@
  * change fields like `userId`.
  */
 import { toFile } from "@imagekit/nodejs";
-import { getImageKit } from "../configs/imageKit.js";
+import { getImageKit, PHOTO_UNAVAILABLE } from "../configs/imageKit.js";
 import Resume from "../models/Resume.js";
 import Folder from "../models/Folder.js";
 import { badRequest, HttpError, notFound } from "../utils/httpError.js";
+import { isProduction } from "../utils/env.js";
 import { cleanString, hasOperatorKeys, isHexColor, isObjectId, isPlainObject } from "../utils/validate.js";
 
 const DEFAULT_TITLE = "Untitled Resume";
 const RESUME_NOT_FOUND = "Resume not found";
+const EDIT_CONFLICT = "This resume was changed in another tab or window. Reload to get the latest version.";
 
 /* ─────────────────────────── Input sanitising ─────────────────────────── */
 
@@ -39,11 +41,11 @@ export const safeUrl = (value) => {
   return "";
 };
 
-const PERSONAL_FIELDS = ["image", "full_name", "profession", "email", "phone", "location", "linkedin", "github", "website"];
+export const PERSONAL_FIELDS = ["image", "full_name", "profession", "email", "phone", "location", "linkedin", "github", "website"];
 const URL_FIELDS = new Set(["image", "linkedin", "github", "website", "link", "credential_url", "url"]);
 
 // Allowed fields for each list section: field → "string" | "boolean" | "date".
-const SECTION_FIELDS = {
+export const SECTION_FIELDS = {
   experience: { company: "string", position: "string", start_date: "string", end_date: "string", description: "string", is_current: "boolean" },
   project: { name: "string", type: "string", description: "string", link: "string" },
   education: { institution: "string", degree: "string", field: "string", graduation_date: "string", gpa: "string" },
@@ -52,7 +54,7 @@ const SECTION_FIELDS = {
 };
 
 // Upper bounds for the free-form lists, so one resume can't grow without limit.
-const MAX_ITEMS = { links: 20, achievements: 50 };
+export const MAX_ITEMS = { links: 20, achievements: 50 };
 const RESUME_TYPES = new Set(["standard", "fresher"]);
 
 const toText = (value, path) => {
@@ -262,14 +264,15 @@ export const duplicateResume = async (req, res) => {
  * GET /api/resumes/get/:resumeId — authenticated.
  * Returns one of the user's resumes for editing.
  *
- * 200:     { resume }
+ * 200:     { resume }  (includes `updatedAt`, which the editor sends back as
+ *          `expectedUpdatedAt` when saving — see updateResume)
  * 404:     no such resume owned by the user.
  */
 export const getResumeById = async (req, res) => {
   const { resumeId } = req.params;
   if (!isObjectId(resumeId)) throw notFound(RESUME_NOT_FOUND);
 
-  const resume = await Resume.findOne({ userId: req.userId, _id: resumeId }).select("-__v -createdAt -updatedAt");
+  const resume = await Resume.findOne({ userId: req.userId, _id: resumeId }).select("-__v -createdAt");
   if (!resume) throw notFound(RESUME_NOT_FOUND);
 
   return res.status(200).json({ resume });
@@ -293,22 +296,61 @@ export const getPublicResumeById = async (req, res) => {
   return res.status(200).json({ resume });
 };
 
+/** Parses the optional `expectedUpdatedAt` (ISO date string); null when absent. */
+const parseExpectedUpdatedAt = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const date = typeof value === "string" ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) throw badRequest('Invalid value for "expectedUpdatedAt"');
+  return date;
+};
+
+/** Uploads the photo to ImageKit and returns its URL. Throws an HttpError with a user-facing message. */
+const uploadPhoto = async (file, removeBackground) => {
+  const imageKit = getImageKit(); // throws 503 when photo uploads aren't configured
+  const wantsBgRemoval = ["yes", "true"].includes(String(removeBackground).toLowerCase());
+  try {
+    const uploaded = await imageKit.files.upload({
+      file: await toFile(file.buffer, file.originalname || "photo"),
+      fileName: "resume.png",
+      folder: "user-resumes",
+      transformation: { pre: "w-300,h-300,fo-face,z-0.45" + (wantsBgRemoval ? ",e-bgremove" : "") },
+    });
+    return uploaded.url;
+  } catch (error) {
+    console.error("ImageKit upload failed:", error.message);
+    throw new HttpError(502, isProduction() ? PHOTO_UNAVAILABLE : "Photo upload failed. Please try again.");
+  }
+};
+
 /**
  * PUT /api/resumes/update — authenticated.
  * Saves changes to one of the user's resumes, optionally with a new photo.
  *
- * JSON body:  { resumeId, resumeData }
- * Multipart:  resumeId, resumeData (JSON string), image (file, optional),
- *             removeBackground ("yes" to remove the photo background)
+ * JSON body:  { resumeId, resumeData, expectedUpdatedAt? }
+ * Multipart:  resumeId, resumeData (JSON string), expectedUpdatedAt (optional),
+ *             image (file, optional), removeBackground ("yes" to remove the
+ *             photo background)
  * Only known resume fields are applied (see buildResumeUpdate); others are ignored.
  *
- * 200:     { message, resume }
- * 400:     invalid data or folder · 404: no such resume · 415/413: bad photo
- * 503:     photo uploads not configured · 502: photo upload failed
+ * Optimistic concurrency: when `expectedUpdatedAt` (the `updatedAt` the editor
+ * loaded, as an ISO string) is sent and the stored resume has changed since,
+ * nothing is saved and 409 is returned. Without it, the save always applies.
+ *
+ * Moving a resume between folders (resumeData containing only `folderId`)
+ * does not change `updatedAt`, so "last edited" ordering stays meaningful.
+ *
+ * The text is saved first, then the photo. If the photo upload fails the text
+ * is still saved and the response carries a `warning` instead of an error.
+ *
+ * 200:     { message, resume, warning? }  (resume includes `updatedAt`)
+ * 400:     invalid data, folder or expectedUpdatedAt · 404: no such resume
+ * 409:     the resume was changed elsewhere since `expectedUpdatedAt`
+ * 413/415: photo too large / not an image
  */
 export const updateResume = async (req, res) => {
   const { resumeId, resumeData, removeBackground } = req.body || {};
   if (!isObjectId(resumeId)) throw notFound(RESUME_NOT_FOUND);
+  const expectedUpdatedAt = parseExpectedUpdatedAt(req.body?.expectedUpdatedAt);
 
   let data = resumeData;
   if (typeof resumeData === "string") {
@@ -320,33 +362,35 @@ export const updateResume = async (req, res) => {
   }
 
   const set = await buildResumeUpdate(data, req.userId);
+  const owned = { userId: req.userId, _id: resumeId };
+  // A pure folder move isn't an edit of the resume itself.
+  const folderOnly = isPlainObject(data) && Object.keys(data).length === 1 && "folderId" in data;
 
-  // Make sure the resume exists before spending time on a photo upload.
-  if (!(await Resume.exists({ userId: req.userId, _id: resumeId }))) throw notFound(RESUME_NOT_FOUND);
+  // 1. The text fields — conditional on the version the editor loaded, in the
+  //    same atomic operation, so two tabs can't both pass the check.
+  let resume = await Resume.findOneAndUpdate(
+    expectedUpdatedAt ? { ...owned, updatedAt: expectedUpdatedAt } : owned,
+    { $set: set },
+    { new: true, runValidators: true, ...(folderOnly && { timestamps: false }) },
+  );
+  if (!resume) {
+    if (expectedUpdatedAt && (await Resume.exists(owned))) throw new HttpError(409, EDIT_CONFLICT);
+    throw notFound(RESUME_NOT_FOUND);
+  }
 
+  // 2. The photo. A failure here must not lose the text that was just saved.
+  let warning;
   if (req.file) {
-    const imageKit = getImageKit(); // throws 503 when photo uploads aren't configured
-    const wantsBgRemoval = ["yes", "true"].includes(String(removeBackground).toLowerCase());
     try {
-      const uploaded = await imageKit.files.upload({
-        file: await toFile(req.file.buffer, req.file.originalname || "photo"),
-        fileName: "resume.png",
-        folder: "user-resumes",
-        transformation: { pre: "w-300,h-300,fo-face,z-0.45" + (wantsBgRemoval ? ",e-bgremove" : "") },
-      });
-      set["personal_info.image"] = uploaded.url;
+      const image = await uploadPhoto(req.file, removeBackground);
+      resume =
+        (await Resume.findOneAndUpdate(owned, { $set: { "personal_info.image": image } }, { new: true, runValidators: true })) ??
+        resume;
     } catch (error) {
-      console.error("ImageKit upload failed:", error.message);
-      throw new HttpError(502, "Photo upload failed. Please try again.");
+      if (!(error instanceof HttpError)) throw error;
+      warning = `Your changes were saved, but the photo could not be uploaded: ${error.message}`;
     }
   }
 
-  const resume = await Resume.findOneAndUpdate(
-    { userId: req.userId, _id: resumeId },
-    { $set: set },
-    { new: true, runValidators: true },
-  );
-  if (!resume) throw notFound(RESUME_NOT_FOUND);
-
-  return res.status(200).json({ message: "Saved successfully", resume });
+  return res.status(200).json({ message: "Saved successfully", resume, ...(warning && { warning }) });
 };

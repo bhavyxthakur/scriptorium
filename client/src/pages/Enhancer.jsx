@@ -39,6 +39,7 @@ import Loader from "../components/ui/Loader";
 import DiscardChangesModal from "../components/ui/DiscardChangesModal";
 import ScaledResume from "../components/resume/ScaledResume";
 import ScoreRing from "../components/ui/ScoreRing";
+import useTitle from "../lib/useTitle";
 import { scoreTone } from "../components/ui/scoreTone";
 
 // Display names for the section ids the analysis uses in `section_scores`.
@@ -74,6 +75,27 @@ const getTargetText = (resume, rw) =>
 // with status code …") must not send the user off to check their API key.
 const KEY_ERROR = /api key|denied access|not configured|\b40[13]\b/i;
 
+// The last analysis of each resume is kept for this browser tab (sessionStorage),
+// so leaving to edit and coming back doesn't throw away a ~20 s AI review. It is
+// only restored while the resume is unchanged (same updatedAt), because rewrites
+// point at entries by position.
+const storageKey = (resumeId) => `scriptorium-analysis-${resumeId}`;
+const readStored = (resumeId) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey(resumeId)) || "null");
+  } catch {
+    return null;
+  }
+};
+const writeStored = (resumeId, value) => {
+  try {
+    if (value) sessionStorage.setItem(storageKey(resumeId), JSON.stringify(value));
+    else sessionStorage.removeItem(storageKey(resumeId));
+  } catch {
+    /* storage full or blocked: the analysis simply isn't remembered */
+  }
+};
+
 // Card heading naming what a rewrite applies to, e.g. "Experience · Engineer at Acme".
 const rewriteLabel = (resume, rw) => {
   if (rw.section === "professional_summary") return "Professional summary";
@@ -97,15 +119,33 @@ const Enhancer = () => {
   const [addedKeywords, setAddedKeywords] = useState([]); // missing keywords the user chose to add to skills
   const [saving, setSaving] = useState(false);
   const [confirmReanalyse, setConfirmReanalyse] = useState(false);
+  const [version, setVersion] = useState(null); // server updatedAt of `base`, sent back on save
+  useTitle(base ? `AI review · ${base.title}` : "AI review");
 
   // A load failure gets its own full-page state (see below), separate from
-  // analysis errors.
+  // analysis errors. A remembered analysis of this exact version is restored.
   useEffect(() => {
     api
       .get("/api/resumes/get/" + resumeId)
-      .then(({ data }) => setBase(normalizeResume(data.resume)))
+      .then(({ data }) => {
+        setBase(normalizeResume(data.resume));
+        setVersion(data.resume.updatedAt || null);
+        const stored = readStored(resumeId);
+        if (stored && data.resume.updatedAt && stored.version === data.resume.updatedAt) {
+          setAnalysis(stored.analysis);
+          setJobDescription(stored.jobDescription || "");
+          setDecisions(stored.decisions || {});
+          setAddedKeywords(stored.addedKeywords || []);
+        }
+      })
       .catch((err) => setLoadError(errorMessage(err)));
   }, [resumeId]);
+
+  // Remember the current analysis and the user's choices for this tab.
+  useEffect(() => {
+    if (!analysis || !version) return;
+    writeStored(resumeId, { version, analysis, jobDescription, decisions, addedKeywords });
+  }, [resumeId, version, analysis, jobDescription, decisions, addedKeywords]);
 
   useEffect(() => {
     if (!analysing) return;
@@ -207,11 +247,15 @@ const Enhancer = () => {
 
   // Only the fields the Enhancer can change are sent, so nothing else on the
   // resume is overwritten.
+  // `expectedUpdatedAt` makes the server refuse (409) if the resume was edited
+  // elsewhere since it was loaded here, instead of overwriting those edits.
   const save = async () => {
+    if (saving || !pendingCount) return;
     setSaving(true);
     try {
       const { data } = await api.put("/api/resumes/update", {
         resumeId,
+        ...(version ? { expectedUpdatedAt: version } : {}),
         resumeData: {
           professional_summary: working.professional_summary,
           experience: working.experience,
@@ -220,13 +264,33 @@ const Enhancer = () => {
         },
       });
       setBase(normalizeResume(data.resume));
+      setVersion(data.resume.updatedAt || null);
       toast.success("Enhancements saved to your resume");
     } catch (err) {
-      toast.error(errorMessage(err));
+      if (err?.response?.status === 409) {
+        toast.error(
+          "This resume was edited somewhere else since you opened it. Reload the page and run the review again so nothing is overwritten.",
+          { duration: 8000 },
+        );
+      } else {
+        toast.error(errorMessage(err));
+      }
     } finally {
       setSaving(false);
     }
   };
+
+  // Ctrl/Cmd + S saves pending changes, as in the builder.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+        e.preventDefault();
+        save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // The resume itself failed to load (deleted, not the owner, network): there
   // is nothing to analyse, so show that instead of the analysis layout.
@@ -250,7 +314,8 @@ const Enhancer = () => {
   const skillsLower = working?.skills.map((s) => s.toLowerCase()) || [];
   // Skills already stored on the resume; their keyword chips are informational only.
   const savedSkillsLower = base.skills.map((s) => s.toLowerCase());
-  const isKeyError = KEY_ERROR.test(error);
+  // Setup instructions are for whoever runs the app, so only in development.
+  const isKeyError = import.meta.env.DEV && KEY_ERROR.test(error);
 
   return (
     <div className="mx-auto max-w-[1500px] px-5 py-8 md:px-8">
@@ -270,7 +335,7 @@ const Enhancer = () => {
         </div>
         {analysis && (
           <div className="flex flex-wrap items-center gap-3">
-            <span className={`text-sm ${pendingCount ? "text-bone-100" : "text-bone-700"}`}>
+            <span role="status" className={`text-sm ${pendingCount ? "text-bone-100" : "text-bone-500"}`}>
               {pendingCount ? `${pendingCount} unsaved ${pendingCount === 1 ? "change" : "changes"}` : "No pending changes"}
             </span>
             <button onClick={save} disabled={!pendingCount || saving} className="btn btn-primary">

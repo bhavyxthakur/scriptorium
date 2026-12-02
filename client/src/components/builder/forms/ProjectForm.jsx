@@ -1,15 +1,16 @@
 /**
  * Builder section: projects (resume field `project`).
  * Controlled list editor — receives the array as `data` and reports every
- * change as a new array via `onChange`. Rendered by ResumeBuilder.
+ * change via `onChange` (a new array, or an updater for Undo). Rendered by ResumeBuilder.
  */
 import { FolderGit2 } from "lucide-react";
+import { useId } from "react";
 import { AddButton, EmptyState, Field, ItemCard, SectionHeader } from "../FormParts";
+import { entryKey, moveItem, newUid, removeWithUndo } from "../listHelpers";
 
 const ProjectForm = ({ data = [], onChange }) => {
-  const addProject = () => onChange([...data, { name: "", type: "", description: "", link: "" }]);
-
-  const removeProject = (index) => onChange(data.filter((_, i) => i !== index));
+  const hintId = useId();
+  const addProject = () => onChange([...data, { uid: newUid(), name: "", type: "", description: "", link: "" }]);
 
   // Immutable update of one field of one entry.
   const updateProject = (index, field, value) => {
@@ -31,7 +32,14 @@ const ProjectForm = ({ data = [], onChange }) => {
       ) : (
         <div className="space-y-4">
           {data.map((project, index) => (
-            <ItemCard key={index} index={index} label="Project" onRemove={() => removeProject(index)}>
+            <ItemCard
+              key={entryKey(project, index)}
+              index={index}
+              count={data.length}
+              label="Project"
+              onRemove={() => removeWithUndo({ list: data, index, onChange, name: `Project ${index + 1}` })}
+              onMove={(from, to) => onChange(moveItem(data, from, to))}
+            >
               <div className="grid gap-3 md:grid-cols-2">
                 <Field label="Name">
                   <input
@@ -64,9 +72,13 @@ const ProjectForm = ({ data = [], onChange }) => {
                   className="field"
                   value={project.description || ""}
                   onChange={(e) => updateProject(index, "description", e.target.value)}
-                  placeholder="What it does, your role, and the result…"
+                  placeholder={"What it does, your role, and the result — one point per line, e.g.\nBuilt a job queue in Go handling 5k jobs/s\nWrote the dashboard in React"}
+                  aria-describedby={`${hintId}-${index}`}
                 />
               </Field>
+              <p id={`${hintId}-${index}`} className="-mt-2 text-xs text-bone-700">
+                One point per line — each line becomes a bullet.
+              </p>
             </ItemCard>
           ))}
         </div>

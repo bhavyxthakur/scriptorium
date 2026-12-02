@@ -24,7 +24,7 @@
   --color-bone-100: #ededef;
   --color-bone-300: #b4b4bc;
   --color-bone-500: #85858e;
-  --color-bone-700: #5c5c65;
+  --color-bone-700: #7b7b84; /* dimmest text tone; kept at >= 4.5:1 contrast on ink-900/950 (WCAG AA) */
 
   /* neutral highlight (selected states, icons) */
   --color-silver-200: #fafafa;
@@ -318,8 +318,10 @@
   }
 
   /* Hyperlinks inside a rendered resume (preview, thumbnails, PDF): a fine
-     underline marks LinkedIn, GitHub, project links etc. as clickable. */
-  .resume-doc a[href] {
+     underline marks LinkedIn, GitHub, project links etc. as clickable.
+     Icon-only links (the small ↗ after a project or certificate) are left
+     plain — an underline under an icon reads as a stray line. */
+  .resume-doc a[href]:not(:has(> svg:only-child)) {
     text-decoration-line: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 2px;
@@ -359,9 +361,24 @@
   body * {
     visibility: hidden;
   }
+  /* Print accent bands, chips and rules in colour (browsers drop
+     backgrounds by default when printing). */
   #resume-preview,
   #resume-preview * {
     visibility: visible;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Keep a section heading with what follows it, and keep entries / bullet
+     lines whole where they fit (lib/pdf.js does the same for Download PDF). */
+  #resume-preview h2 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  #resume-preview [data-keep],
+  #resume-preview li {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   #resume-preview {
     position: absolute;
@@ -372,5 +389,19 @@
     padding: 0;
     box-shadow: none !important;
     border: none !important;
+  }
+}
+
+/* Respect the system "reduce motion" setting: no entrance animations, card lifts or smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

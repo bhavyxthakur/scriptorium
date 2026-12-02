@@ -101,6 +101,7 @@ export const CreateResumeModal = ({ folders, defaultFolder, onClose, onSubmit })
             placeholder={resumeType === "fresher" ? "e.g. Software Developer — Campus Placements" : "e.g. Frontend Engineer — Acme"}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            maxLength={120}
             required
           />
         </label>
@@ -166,7 +167,7 @@ export const UploadResumeModal = ({ folders, defaultFolder, onClose, onSubmit })
           ) : (
             <>
               <p className="text-sm text-bone-300">Drop a PDF here or click to browse</p>
-              <p className="text-xs text-bone-700">The AI reads it and fills in every section for you</p>
+              <p className="text-xs text-bone-500">The AI reads it and fills in every section for you — about 20 seconds</p>
             </>
           )}
           <input
@@ -182,7 +183,7 @@ export const UploadResumeModal = ({ folders, defaultFolder, onClose, onSubmit })
 
         <label className="block">
           <span className="label">Title</span>
-          <input className="field" placeholder="Resume title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <input className="field" placeholder="Resume title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required />
         </label>
         <FolderSelect folders={folders} value={folderId} onChange={setFolderId} />
 
@@ -217,6 +218,8 @@ export const RenameModal = ({ resume, onClose, onSubmit }) => {
           aria-label="Title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          maxLength={120}
           required
         />
         <button disabled={busy || !title.trim()} className="btn btn-primary w-full">
@@ -270,6 +273,7 @@ export const FolderModal = ({ folder, onClose, onSubmit }) => {
                 }`}
                 style={{ background: c }}
                 aria-label={`Colour ${c}`}
+                aria-pressed={color === c}
               >
                 {color === c && <Check className="size-4 text-ink-950" />}
               </button>
@@ -286,7 +290,8 @@ export const FolderModal = ({ folder, onClose, onSubmit }) => {
 
 // One-click list of destinations ("Unfiled" first); the current location is ticked.
 export const MoveModal = ({ resume, folders, onClose, onSubmit }) => {
-  const current = resume.folderId || "";
+  // A resume whose folder was deleted is shown (and ticked) as Unfiled.
+  const current = folders.some((f) => f._id === resume.folderId) ? resume.folderId : "";
   return (
     <Modal title={`Move “${resume.title}”`} onClose={onClose}>
       <div className="max-h-80 space-y-1 overflow-auto">
@@ -313,16 +318,31 @@ export const MoveModal = ({ resume, folders, onClose, onSubmit }) => {
 };
 
 // Generic "are you sure?" dialog, used for deleting resumes and folders.
-export const ConfirmModal = ({ title, message, confirmLabel = "Delete", onClose, onConfirm }) => (
-  <Modal title={title} onClose={onClose}>
-    <p className="text-sm leading-relaxed text-bone-300">{message}</p>
-    <div className="mt-6 flex justify-end gap-3">
-      <button onClick={onClose} className="btn btn-ghost">
-        Cancel
-      </button>
-      <button onClick={onConfirm} className="btn btn-danger">
-        {confirmLabel}
-      </button>
-    </div>
-  </Modal>
-);
+// onConfirm is awaited with both buttons disabled, so a double click can't
+// send the request twice.
+export const ConfirmModal = ({ title, message, confirmLabel = "Delete", onClose, onConfirm }) => {
+  const [busy, setBusy] = useState(false);
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={title} onClose={busy ? () => {} : onClose}>
+      <p className="text-sm leading-relaxed text-bone-300">{message}</p>
+      <div className="mt-6 flex justify-end gap-3">
+        <button onClick={onClose} disabled={busy} className="btn btn-ghost" autoFocus>
+          Cancel
+        </button>
+        <button onClick={confirm} disabled={busy} className="btn btn-danger">
+          {busy && <Loader2 className="size-4 animate-spin" />}
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+};

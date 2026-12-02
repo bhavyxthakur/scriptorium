@@ -3,11 +3,15 @@
  */
 
 // Human-friendly "edited …" time: today / yesterday / N days ago / N wk ago,
-// then a short date (e.g. "3 Mar 2025") from 30 days on.
+// then a short date (e.g. "3 Mar 2025") from 30 days on. Counts calendar days
+// in local time, so 23:00 yesterday is "yesterday" even at 08:00 today.
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
 export const relativeTime = (date) => {
   if (!date) return "";
   const then = new Date(date);
-  const days = Math.floor((Date.now() - then.getTime()) / 86_400_000);
+  if (Number.isNaN(then.getTime())) return "";
+  const days = Math.round((startOfDay(new Date()) - startOfDay(then)) / 86_400_000);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 7) return `${days} days ago`;

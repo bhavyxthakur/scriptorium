@@ -6,9 +6,10 @@
  * configs/ai.js — Groq, with the model from getModel() (GROQ_MODEL or auto-selected).
  *
  * Error convention (all handlers): invalid input → 400; AI not configured → 503;
- * the provider failing or returning unusable output → 502 with a message that
- * says what to fix (see aiErrorMessage in configs/ai.js). Everything else goes
- * to the central error handler.
+ * the provider timing out → 504; the provider failing or returning unusable
+ * output → 502 with a user-facing message (see aiErrorMessage in configs/ai.js;
+ * configuration details are shown only outside production). Everything else
+ * goes to the central error handler.
  *
  * File layout:
  *   1. Helpers            – parsing the model's JSON output
@@ -17,9 +18,17 @@
  *   4. Analysis sanitiser – coercing model output into the client's shape
  *   5. Resume analysis    – analyzeResume (prompt building + request)
  */
-import { aiErrorMessage, getAI, getModel, isProviderError } from "../configs/ai.js";
+import {
+  AI_INVALID_RESULT,
+  AI_TIMEOUT,
+  aiErrorMessage,
+  getAI,
+  getModel,
+  isProviderError,
+  providerErrorBody,
+} from "../configs/ai.js";
 import Resume from "../models/Resume.js";
-import { buildResumeUpdate } from "./resumeController.js";
+import { buildResumeUpdate, MAX_ITEMS, PERSONAL_FIELDS, SECTION_FIELDS } from "./resumeController.js";
 import { badRequest, HttpError } from "../utils/httpError.js";
 import { cleanString, isObjectId, isPlainObject } from "../utils/validate.js";
 
@@ -40,23 +49,24 @@ const parseModelJson = (content) => {
     const start = content.indexOf("{");
     const end = content.lastIndexOf("}");
 
-    if (start === -1 || end <= start) {
-      throw new HttpError(502, "The AI returned an invalid response. Please try again.");
-    }
+    if (start === -1 || end <= start) throw new HttpError(502, AI_INVALID_RESULT);
 
     try {
       return JSON.parse(content.slice(start, end + 1));
     } catch {
-      throw new HttpError(502, "The AI returned an invalid response. Please try again.");
+      throw new HttpError(502, AI_INVALID_RESULT);
     }
   }
 };
 
-// Provider errors become a 502 whose message explains what to fix; any other
-// error (validation, not configured, …) is passed on unchanged.
+// Provider errors become a 502 (504 for a timeout) with a user-facing message;
+// the details are logged. Any other error (validation, not configured, …) is
+// passed on unchanged.
 const rethrowAiError = (error) => {
-  if (isProviderError(error)) throw new HttpError(502, aiErrorMessage(error));
-  throw error;
+  if (!isProviderError(error)) throw error;
+  const message = aiErrorMessage(error);
+  console.error("[ai] Groq request failed:", error.status ?? "-", providerErrorBody(error).code ?? "-", error.message);
+  throw new HttpError(message === AI_TIMEOUT ? 504 : 502, message);
 };
 
 // Required text input with a length cap (keeps prompts, cost and abuse bounded).
@@ -73,6 +83,57 @@ const replyText = (response) => {
     throw new HttpError(502, "The AI returned an empty response. Please try again.");
   }
   return text.trim();
+};
+
+/**
+ * Asks the model for a JSON object and returns it parsed.
+ *
+ * In JSON mode Groq validates the output itself and answers 400
+ * "json_validate_failed" when it isn't valid JSON, attaching the output as
+ * `failed_generation`. That text is often still usable (e.g. JSON with a
+ * sentence around it), so it is parsed before giving up.
+ */
+const requestJson = async (messages) => {
+  try {
+    const response = await getAI().chat.completions.create({
+      model: await getModel(),
+      messages,
+      response_format: { type: "json_object" },
+    });
+    return parseModelJson(replyText(response));
+  } catch (error) {
+    const body = isProviderError(error) ? providerErrorBody(error) : {};
+    if (body.code !== "json_validate_failed") throw error;
+    if (typeof body.failed_generation === "string" && body.failed_generation.trim()) {
+      return parseModelJson(body.failed_generation); // throws AI_INVALID_RESULT (502) when unusable
+    }
+    throw new HttpError(502, AI_INVALID_RESULT);
+  }
+};
+
+// Appended to the enhancement prompts: rephrase only, never add facts.
+const NO_INVENTION =
+  " Never invent facts, numbers, metrics, employers or tools — only rephrase what is given.";
+
+/**
+ * Cleans an enhancement reply: models sometimes add a lead-in line
+ * ("Here is the improved summary:") or wrap the text in quotes.
+ */
+export const cleanEnhancedText = (text) => {
+  let result = String(text ?? "").trim();
+  // A first line such as "Here is…:", "Here's…:", "Sure! Here is…:" followed by the text.
+  const leadIn = /^(?:(?:sure|certainly|okay|ok)[!,.]?\s*)?here(?:'s|’s| is| are)\b[^\n]*:\s*\n+/i;
+  if (leadIn.test(result)) result = result.replace(leadIn, "").trim();
+  // One surrounding pair of matching quotes — but not `"Fast" and "reliable"`,
+  // where the first and last quote belong to different quoted words.
+  const quoted = /^(["“'‘])([\s\S]*)(["”'’])$/.exec(result);
+  if (quoted) {
+    const pairs = { '"': '"', "“": "”", "'": "'", "‘": "’" };
+    const inner = quoted[2].trim();
+    const doubleInside = /["“”]/.test(quoted[2]) && /["“]/.test(quoted[1]);
+    if (pairs[quoted[1]] === quoted[3] && inner && !doubleInside) result = inner;
+  }
+  return result;
 };
 
 // ---------------------------------------------------------------------------
@@ -99,8 +160,10 @@ export const enhanceProfessionalSummary = async (req, res) => {
         {
           role: "system",
           content: fresher
-            ? "You are an expert in resume writing for students and recent graduates. Rewrite the text as a career objective of 2 sentences: the role or field the candidate is aiming for, their education, and the skills or projects they bring. Do not invent work experience. Make it confident and ATS-friendly. Only return the text, with no options or anything else."
-            : "You are an expert in resume writing. Your task is to enhance the professional summary of a resume. The summary should be 1-2 sentences also highlighting key skills, experience, and career objectives. Make it compelling and ATS-friendly. and only return text no options or anything else.",
+            ? "You are an expert in resume writing for students and recent graduates. Rewrite the text as a career objective of 2 sentences: the role or field the candidate is aiming for, their education, and the skills or projects they bring. Do not invent work experience. Make it confident and ATS-friendly. Only return the text, with no options, quotes or anything else." +
+              NO_INVENTION
+            : "You are an expert in resume writing. Your task is to enhance the professional summary of a resume. The summary should be 1-2 sentences also highlighting key skills, experience, and career objectives. Make it compelling and ATS-friendly. Only return the text, with no options, quotes or anything else." +
+              NO_INVENTION,
         },
         {
           role: "user",
@@ -109,7 +172,7 @@ export const enhanceProfessionalSummary = async (req, res) => {
       ],
     });
 
-    return res.status(200).json({ enhancedContent: replyText(response) });
+    return res.status(200).json({ enhancedContent: cleanEnhancedText(replyText(response)) || replyText(response) });
   } catch (error) {
     rethrowAiError(error);
   }
@@ -118,7 +181,7 @@ export const enhanceProfessionalSummary = async (req, res) => {
 /**
  * POST /api/ai/enhance-job-desc — authenticated.
  * Rewrites an experience description into 1-2 ATS-friendly sentences with
- * action verbs and quantified results.
+ * action verbs, keeping (never inventing) numbers and results.
  *
  * Body:    { userContent }  (the current description text)
  * 200:     { enhancedContent }  (plain text from the model)
@@ -134,7 +197,8 @@ export const enhanceJobDescription = async (req, res) => {
         {
           role: "system",
           content:
-            "You are an expert in resume writing. Your task is to enhance the job description of a resume. The job description should be only 1-2 sentences also highlighting key responsibilities and achievements. Use action verbs and quantifiable results where possible. Make it ATS-friendly. and only return text no options or anything else.",
+            "You are an expert in resume writing. Your task is to enhance the job description of a resume. The job description should be only 1-2 sentences also highlighting key responsibilities and achievements. Use action verbs, and keep any numbers and results the text already gives. Make it ATS-friendly. Only return the text, with no options, quotes or anything else." +
+            NO_INVENTION,
         },
         {
           role: "user",
@@ -143,7 +207,7 @@ export const enhanceJobDescription = async (req, res) => {
       ],
     });
 
-    return res.status(200).json({ enhancedContent: replyText(response) });
+    return res.status(200).json({ enhancedContent: cleanEnhancedText(replyText(response)) || replyText(response) });
   } catch (error) {
     rethrowAiError(error);
   }
@@ -153,16 +217,175 @@ export const enhanceJobDescription = async (req, res) => {
 // 3. Resume import
 // ---------------------------------------------------------------------------
 
-const CONTENT_FIELDS = ["professional_summary", "skills", "achievements", "links", "personal_info", "experience", "project", "education", "certification"];
+// Text from whatever the model returned: strings as-is, numbers as text, a list
+// (e.g. a description given as bullet points) as one line per item — joined
+// with spaces/commas instead for single-line fields such as a name or location.
+// Anything else (objects, booleans) is junk and becomes "".
+const MULTILINE_FIELDS = new Set(["description", "professional_summary"]);
+const looseText = (value, field = "description") => {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (Array.isArray(value)) {
+    const separator = MULTILINE_FIELDS.has(field) ? "\n" : field === "full_name" ? " " : ", ";
+    return value.map((item) => looseText(item, field)).filter(Boolean).join(separator);
+  }
+  return "";
+};
 
-// Coerce the model's loose JSON (numbers, "true"/"false" strings) into the types the sanitiser expects.
-// Models often use null for an empty list entry, so those are dropped.
-const lenient = (value, key) => {
-  if (Array.isArray(value)) return value.filter((item) => item != null).map((item) => lenient(item));
-  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lenient(v, k)]));
-  if (key === "is_current") return value === true || value === "true";
-  if (typeof value === "number") return String(value);
-  return value;
+// Keys whose values describe a group of skills rather than being skills.
+const SKILL_GROUP_KEYS = new Set(["category", "group", "type", "level", "proficiency", "title", "heading"]);
+
+// A flat list of skills from a string ("Java, Python"), a list, a list of
+// objects ({ name: "React" }) or a map of groups ({ "Languages": ["Java"] }).
+const skillList = (value, depth = 0) => {
+  if (depth > 4) return [];
+  if (typeof value === "string") return value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+  if (typeof value === "number" && Number.isFinite(value)) return [String(value)];
+  if (Array.isArray(value)) return value.flatMap((item) => skillList(item, depth + 1));
+  if (isPlainObject(value)) {
+    return Object.entries(value)
+      .filter(([key, v]) => !(SKILL_GROUP_KEYS.has(key.toLowerCase()) && typeof v === "string"))
+      .flatMap(([, v]) => skillList(v, depth + 1));
+  }
+  return [];
+};
+
+// One line per achievement; an object item ({ title, description }) becomes one line.
+const achievementList = (value, depth = 0) => {
+  if (depth > 4) return [];
+  if (typeof value === "string") return value.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (Array.isArray(value)) {
+    return value.flatMap((item) =>
+      isPlainObject(item)
+        ? [Object.values(item).map((v) => looseText(v, "achievement")).filter(Boolean).join(" — ")]
+        : achievementList(item, depth + 1),
+    );
+  }
+  if (typeof value === "number" && Number.isFinite(value)) return [String(value)];
+  if (isPlainObject(value)) return achievementList(Object.values(value), depth + 1);
+  return [];
+};
+
+// Entries of a list section, keeping only known fields in the types the
+// sanitiser expects. Entries that aren't objects or end up empty are dropped.
+const sectionList = (value, section) => {
+  const items = Array.isArray(value) ? value : isPlainObject(value) ? [value] : [];
+  const entries = [];
+  for (const item of items) {
+    if (!isPlainObject(item)) continue;
+    const entry = {};
+    for (const [field, type] of Object.entries(SECTION_FIELDS[section])) {
+      const raw = item[field];
+      if (raw == null) continue;
+      if (type === "boolean") {
+        entry[field] = raw === true || (typeof raw === "string" && /^(true|yes)$/i.test(raw.trim()));
+      } else {
+        const text = looseText(raw, field);
+        // Dates the sanitiser can't parse are dropped rather than failing the import.
+        if (text && (type !== "date" || !Number.isNaN(Date.parse(text)))) entry[field] = text;
+      }
+    }
+    if (Object.values(entry).some((v) => typeof v === "string")) entries.push(entry);
+  }
+  return entries;
+};
+
+// A readable label for a link the model gave without one ("github.com/jane" → "github.com").
+const linkLabel = (url) => {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "") || "Link";
+  } catch {
+    return "Link";
+  }
+};
+
+/**
+ * Coerces the model's import JSON into resume content that buildResumeUpdate
+ * accepts: text fields given as lists are joined line by line, grouped or
+ * comma-separated skills are flattened, list caps are respected, and junk
+ * values (objects where text belongs, unparseable dates, null entries) are
+ * dropped instead of failing the whole import. Only content sections are
+ * returned — never design, visibility, folder or ownership fields.
+ */
+export const coerceImportedResume = (raw) => {
+  const data = isPlainObject(raw) ? raw : {};
+  const content = {};
+
+  if (data.professional_summary != null) content.professional_summary = looseText(data.professional_summary, "professional_summary");
+  if (data.skills != null) content.skills = skillList(data.skills);
+  if (data.achievements != null) content.achievements = achievementList(data.achievements).slice(0, MAX_ITEMS.achievements);
+
+  if (isPlainObject(data.personal_info)) {
+    // The photo can't come from a text import.
+    content.personal_info = Object.fromEntries(
+      PERSONAL_FIELDS.filter((field) => field !== "image" && data.personal_info[field] != null).map((field) => [
+        field,
+        looseText(data.personal_info[field], field),
+      ]),
+    );
+  }
+
+  for (const section of ["experience", "project", "education", "certification"]) {
+    if (data[section] != null) content[section] = sectionList(data[section], section);
+  }
+
+  if (data.links != null) {
+    const links = Array.isArray(data.links) ? data.links : [data.links];
+    content.links = sectionList(
+      links.map((link) => (typeof link === "string" ? { url: link } : link)),
+      "links",
+    )
+      .filter((link) => link.url)
+      .map((link) => ({ label: link.label || linkLabel(link.url), url: link.url }))
+      .slice(0, MAX_ITEMS.links);
+  }
+
+  return content;
+};
+
+// "personal_info.full_name" → { personal_info: { full_name } }, so a `$set`
+// object from buildResumeUpdate can be used to create a document.
+const expandPaths = (set) => {
+  const doc = {};
+  for (const [path, value] of Object.entries(set)) {
+    const keys = path.split(".");
+    let target = doc;
+    for (const key of keys.slice(0, -1)) target = target[key] ??= {};
+    target[keys.at(-1)] = value;
+  }
+  return doc;
+};
+
+// The shape the import prompt asks for: a plain example, so the model copies
+// field names and value types (all text except is_current).
+const IMPORT_EXAMPLE = {
+  professional_summary: "The summary or objective, as written",
+  skills: ["JavaScript", "React", "SQL"],
+  achievements: ["Winner, National Hackathon 2024"],
+  links: [{ label: "Portfolio", url: "https://example.com" }],
+  personal_info: {
+    full_name: "",
+    profession: "",
+    email: "",
+    phone: "",
+    location: "",
+    linkedin: "",
+    github: "",
+    website: "",
+  },
+  experience: [
+    {
+      company: "",
+      position: "",
+      start_date: "2022-01",
+      end_date: "2023-06",
+      description: "First bullet point\nSecond bullet point",
+      is_current: false,
+    },
+  ],
+  project: [{ name: "", type: "", description: "", link: "" }],
+  education: [{ institution: "", degree: "", field: "", graduation_date: "2024-06", gpa: "" }],
+  certification: [{ certificate_name: "", issuer: "", issue_date: "2024-03-15", credential_url: "", description: "" }],
 };
 
 /**
@@ -176,6 +399,8 @@ const lenient = (value, key) => {
  *
  * Only content sections are taken from the model — never design, visibility
  * or ownership fields — and they pass the same sanitiser as a normal save.
+ * The resume is created with its content in a single write, so a failure can
+ * never leave an empty "Imported Resume" behind.
  */
 export const uploadResume = async (req, res) => {
   try {
@@ -183,111 +408,32 @@ export const uploadResume = async (req, res) => {
     const title = cleanString(req.body?.title).slice(0, 120) || "Imported Resume";
     const userId = req.userId;
 
-    // Prompt building: ask for JSON that mirrors the Resume schema (models/Resume.js).
     const systemPrompt =
-      "You are an expert AI agent to extract date from resume.";
+      "You are an expert at extracting structured data from resumes. Reply with a single JSON object only: no markdown, no code fences, no extra text.";
 
-    const userPrompt = `extract data from this resume ${resumeText} Provide data in the following JSON format with no additional text before or after: 
-      {
-        professional_summary: { type: String, default: "" },
-        skills: [{ type: String }],
-        achievements: [{ type: String, description: "awards, achievements, activities — one per item" }],
-        links: [{ label: { type: String }, url: { type: String, description: "other links, e.g. portfolio, LeetCode, Behance" } }],
-        personal_info: {
-          image: { type: String, default: "" },
-          full_name: { type: String, default: "" },
-          profession: { type: String, default: "" },
-          email: { type: String, default: "" },
-          phone: { type: String, default: "" },
-          location: { type: String, default: "" },
-          linkedin: { type: String, default: "" },
-          github: { type: String, default: "" },
-          website: { type: String, default: "" },
-        },
-        experience: [
-          {
-            company: { type: String },
-            position: { type: String },
-            start_date: { type: String },
-            end_date: { type: String },
-            description: { type: String },
-            is_current: { type: Boolean },
-          },
-        ],
-        project: [
-          {
-            name: { type: String },
-            type: { type: String },
-            description: { type: String },
-            link: { type: String },
-          },
-        ],
-        education: [
-          {
-            institution: { type: String },
-            degree: { type: String },
-            field: { type: String },
-            graduation_date: { type: String },
-            gpa: { type: String },
-          },
-        ],
-        certification: [
-          {
-            certificate_name: { type: String },
-            issuer: { type: String },
-            issue_date: { type: String, format: "YYYY-MM-DD" },
-            credential_url: { type: String },
-            description: { type: String },
-          },
-        ],
-      }
-    `;
+    const userPrompt = `Extract the data from the resume below into a JSON object with exactly these keys. This example shows the expected shape and value types:
+${JSON.stringify(IMPORT_EXAMPLE, null, 2)}
 
-    const response = await getAI().chat.completions.create({
-      model: await getModel(),
-      messages: [
-        {
-          role: "system",
-          content: systemPrompt,
-        },
-        {
-          role: "user",
-          content: userPrompt,
-        },
-      ],
-      response_format: { type: "json_object" },
-    });
+Rules:
+- Copy facts exactly as written in the resume. Never invent anything; use "" or [] for anything the resume doesn't contain.
+- Every value is a string, except the lists and "is_current" (true only for a current role).
+- "skills" is a flat list of individual skills (no categories). "achievements" lists awards, achievements and activities, one per item.
+- A "description" is one string; put each bullet point on its own line (separated by "\n").
+- Dates: start_date, end_date and graduation_date as "YYYY-MM" when the month is known, otherwise as written; issue_date as "YYYY-MM-DD".
+- "links" holds other links only (portfolio, LeetCode, Behance, …); LinkedIn, GitHub and a personal website go in personal_info.
 
-    const parsedData = parseModelJson(replyText(response));
-    if (!isPlainObject(parsedData)) {
-      throw new HttpError(502, "The AI returned an invalid response. Please try again.");
-    }
+RESUME:
+${resumeText}`;
 
-    // Keep only the content sections, in a lenient shape (models often return numbers for GPAs etc.).
-    const content = {};
-    for (const key of CONTENT_FIELDS) {
-      // Models use null for sections the resume doesn't have; skip them instead of failing the import.
-      if (parsedData[key] != null) content[key] = lenient(parsedData[key]);
-    }
-    // "Java, Python" instead of ["Java", "Python"].
-    for (const key of ["skills", "achievements"]) {
-      if (typeof content[key] === "string") content[key] = content[key].split(key === "skills" ? /[,\n]/ : /\n/);
-    }
-
-    // Drop certification dates the model returned in an unparseable format.
-    if (Array.isArray(content.certification)) {
-      content.certification = content.certification.map((cert) => {
-        if (isPlainObject(cert) && cert.issue_date && Number.isNaN(Date.parse(cert.issue_date))) {
-          const { issue_date: _invalidDate, ...rest } = cert;
-          return rest;
-        }
-        return cert;
-      });
-    }
+    const parsedData = await requestJson([
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
+    if (!isPlainObject(parsedData)) throw new HttpError(502, AI_INVALID_RESULT);
 
     let update;
     try {
-      update = await buildResumeUpdate(content, userId);
+      update = await buildResumeUpdate(coerceImportedResume(parsedData), userId);
     } catch (error) {
       if (error instanceof HttpError) {
         throw new HttpError(502, "The AI returned data that couldn't be imported. Please try again.");
@@ -295,8 +441,7 @@ export const uploadResume = async (req, res) => {
       throw error;
     }
 
-    const newResume = await Resume.create({ userId, title });
-    await Resume.updateOne({ _id: newResume._id }, { $set: update }, { runValidators: true });
+    const newResume = await Resume.create({ ...expandPaths(update), userId, title });
 
     return res.status(201).json({ resumeId: newResume._id });
   } catch (error) {
@@ -342,11 +487,16 @@ const REWRITE_ALIASES = {
   experiences: "experience",
 };
 
-// Rounds a numeric value (or numeric string) into [min, max]; null if not a number.
+// Rounds a number, or the leading number of a string ("85", "85/100", "85%"),
+// into [min, max]; null if there is no number.
 const clampInt = (value, min, max) => {
-  const num = Number(value);
-  if (value === null || value === "" || typeof value === "boolean") return null;
-  if (!Number.isFinite(num)) return null;
+  let num = null;
+  if (typeof value === "number") num = value;
+  else if (typeof value === "string") {
+    const match = /^\s*(-?\d+(?:\.\d+)?)/.exec(value);
+    num = match ? Number(match[1]) : null;
+  }
+  if (num === null || !Number.isFinite(num)) return null;
   return Math.min(max, Math.max(min, Math.round(num)));
 };
 
@@ -387,11 +537,14 @@ const normalizeKey = (value, allowed, aliases) => {
 /**
  * Coerces the raw model output into the exact analysis shape the client expects.
  *
- * - Scores are clamped integers 0-100 (0 when missing); job_match is null
- *   unless a job description was supplied.
+ * - Scores are clamped integers 0-100 ("85/100" and "85%" count as 85). A
+ *   missing overall score is the average of the section scores (0 if there
+ *   are none); job_match is null unless a job description was supplied.
  * - strengths / weaknesses (max 5) and missing_keywords (max 12) are
  *   de-duplicated string lists.
- * - section_scores keep only known sections, first occurrence wins.
+ * - section_scores (a list of { section, score, comment }, or an object map
+ *   { experience: 80 } / { experience: { score, comment } }) keep only known
+ *   sections, first occurrence wins.
  * - rewrites are kept only if they target the summary or an existing
  *   experience/project index, actually change the text, and are not
  *   duplicates. `original` is taken from the stored resume, never from the
@@ -403,14 +556,18 @@ const normalizeKey = (value, allowed, aliases) => {
  * @returns {{score, job_match, verdict, strengths, weaknesses,
  *            missing_keywords, section_scores, rewrites}}
  */
-const sanitizeAnalysis = (raw, resume, hasJobDescription) => {
+export const sanitizeAnalysis = (raw, resume, hasJobDescription) => {
   const data = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 
   const sectionScores = [];
   const seenSections = new Set();
   const rawSectionScores = Array.isArray(data.section_scores)
     ? data.section_scores
-    : [];
+    : isPlainObject(data.section_scores)
+      ? Object.entries(data.section_scores).map(([section, value]) =>
+          isPlainObject(value) ? { ...value, section } : { section, score: value },
+        )
+      : [];
 
   for (const item of rawSectionScores) {
     if (!item || typeof item !== "object") continue;
@@ -468,8 +625,12 @@ const sanitizeAnalysis = (raw, resume, hasJobDescription) => {
     });
   }
 
+  const averageSectionScore = sectionScores.length
+    ? Math.round(sectionScores.reduce((sum, item) => sum + item.score, 0) / sectionScores.length)
+    : 0;
+
   return {
-    score: clampInt(data.score, 0, 100) ?? 0,
+    score: clampInt(data.score ?? data.overall_score, 0, 100) ?? averageSectionScore,
     job_match: hasJobDescription ? clampInt(data.job_match, 0, 100) : null,
     verdict: toText(data.verdict),
     strengths: toTextArray(data.strengths, 5),
@@ -612,24 +773,10 @@ RESUME:
 ${JSON.stringify(resumeContent, null, 2)}
 ${hasJobDescription ? `\nJOB DESCRIPTION:\n${jd}\n` : ""}`;
 
-    const response = await getAI().chat.completions.create({
-      model: await getModel(),
-      messages: [
-        {
-          role: "system",
-          content: systemPrompt,
-        },
-        {
-          role: "user",
-          content: userPrompt,
-        },
-      ],
-      response_format: { type: "json_object" },
-    });
-
-    // Parse and sanitise the model output.
-    const content = response.choices?.[0]?.message?.content;
-    const parsed = parseModelJson(content);
+    const parsed = await requestJson([
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ]);
 
     const analysis = sanitizeAnalysis(parsed, resume, hasJobDescription);
 

@@ -229,6 +229,115 @@ describe("builder — editing and saving", () => {
   });
 });
 
+describe("builder — autosave, undo, reordering and conflicts", () => {
+  test("edits are autosaved a few seconds after typing stops, without a 'Resume saved' toast", async () => {
+    const user = await newUser();
+    const resume = await newResume(user.token, "Autosave me");
+    const { page, context, errors } = await openPage(browser, { token: user.token, path: `/app/builder/${resume._id}` });
+    try {
+      await page.getByPlaceholder("Full name").fill("Auto Saved");
+      assert.match(await status(page).innerText(), /Unsaved changes/);
+      await page.getByText("All changes saved").waitFor({ timeout: 10_000 }); // no Ctrl+S, no Save click
+      assert.equal((await fetchResume(user.token, resume._id)).personal_info.full_name, "Auto Saved");
+      assert.equal(await page.locator('[role="status"]').filter({ hasText: "Resume saved" }).count(), 0, "autosave is silent");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("entries can be moved, and a removed entry comes back with Undo at the same place", async () => {
+    const user = await newUser();
+    const resume = await newResume(user.token, "Reorder", FULL_RESUME);
+    const { page, context } = await openPage(browser, { token: user.token, path: `/app/builder/${resume._id}?step=experience` });
+    try {
+      const companies = page.getByPlaceholder("Company name");
+      await companies.first().waitFor();
+      const order = () => companies.evaluateAll((inputs) => inputs.map((i) => i.value));
+      assert.deepEqual(await order(), ["Acme", "Globex"]);
+
+      await page.getByRole("button", { name: "Move Role 1 down" }).click();
+      assert.deepEqual(await order(), ["Globex", "Acme"], "moved down");
+      assert.ok(await page.getByRole("button", { name: "Move Role 1 up" }).isDisabled(), "first entry can't move up");
+
+      await page.getByRole("button", { name: "Remove Role 1" }).click();
+      assert.deepEqual(await order(), ["Acme"]);
+      await page.locator('[role="status"]').filter({ hasText: "Role 1 removed" }).getByRole("button", { name: "Undo" }).click();
+      assert.deepEqual(await order(), ["Globex", "Acme"], "Undo puts the role back where it was");
+
+      await page.keyboard.press("Control+s");
+      await page.getByText("All changes saved").waitFor();
+      const saved = await fetchResume(user.token, resume._id);
+      assert.deepEqual(saved.experience.map((e) => e.company), ["Globex", "Acme"], "new order saved");
+      assert.ok(saved.experience.every((e) => !("uid" in e)), "client-only ids are not stored");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the open step is kept in the URL and Alt+Arrow keys switch steps", async () => {
+    const user = await newUser();
+    const resume = await newResume(user.token, "Steps");
+    const { page, context } = await openPage(browser, { token: user.token, path: `/app/builder/${resume._id}` });
+    try {
+      await section(page, "Education");
+      await page.waitForURL(/[?&]step=education/);
+      // The URL updates just before React re-renders the stepper, so wait for it.
+      await page.locator('button[title="Education"][aria-current="step"]').waitFor();
+      await page.reload();
+      await page.getByRole("heading", { level: 3, name: "Education", exact: true }).waitFor();
+      await page.keyboard.press("Alt+ArrowRight");
+      await page.getByRole("heading", { level: 3, name: "Projects", exact: true }).waitFor();
+      await page.keyboard.press("Alt+ArrowLeft");
+      await page.getByRole("heading", { level: 3, name: "Education", exact: true }).waitFor();
+      assert.match(page.url(), /\/app\/builder\//, "Alt+Left did not navigate back");
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a photo of the wrong type is refused when picked and never blocks saving", async () => {
+    const user = await newUser();
+    const resume = await newResume(user.token, "Photo");
+    const { page, context } = await openPage(browser, { token: user.token, path: `/app/builder/${resume._id}` });
+    try {
+      await page.locator('input[type="file"]').setInputFiles({ name: "photo.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
+      await toast(page, "JPEG, PNG or WebP");
+      assert.match(await status(page).innerText(), /All changes saved/, "the refused photo is not an unsaved change");
+      assert.match(await page.locator('input[type="file"]').getAttribute("accept"), /image\/webp/);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a save that would overwrite changes made elsewhere is refused and offers a reload", async () => {
+    const user = await newUser();
+    const resume = await newResume(user.token, "Two tabs");
+    const { page, context } = await openPage(browser, { token: user.token, path: `/app/builder/${resume._id}` });
+    try {
+      await page.getByLabel("Resume title").waitFor();
+      // Another tab / device saves first.
+      const other = await call("PUT", "/api/resumes/update", { token: user.token, body: { resumeId: resume._id, resumeData: { title: "Changed elsewhere" } } });
+      assert.equal(other.status, 200);
+
+      await page.getByPlaceholder("Full name").fill("Edited here");
+      await page.keyboard.press("Control+s");
+      await page.getByRole("alert").filter({ hasText: "This resume was changed elsewhere" }).waitFor();
+      const stored = await fetchResume(user.token, resume._id);
+      assert.equal(stored.title, "Changed elsewhere", "the other change was not overwritten");
+      assert.ok(!stored.personal_info?.full_name, "nothing from this tab was saved");
+
+      page.once("dialog", (d) => d.accept()); // "your unsaved edits will be lost"
+      await page.getByRole("button", { name: "Reload" }).click();
+      await page.getByRole("alert").filter({ hasText: "changed elsewhere" }).waitFor({ state: "detached" });
+      assert.equal(await page.getByLabel("Resume title").inputValue(), "Changed elsewhere");
+      assert.match(await status(page).innerText(), /All changes saved/);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
 describe("builder — skills input", () => {
   test("a comma-separated list containing the same skill twice (different case) adds it once", async () => {
     const user = await newUser();

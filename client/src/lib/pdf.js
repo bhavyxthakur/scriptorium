@@ -6,7 +6,8 @@
  *      so it lays out exactly as on paper whatever the screen size.
  *   2. html2canvas-pro draws the copy onto a canvas at 2× resolution.
  *   3. The canvas is cut into US Letter pages. Cuts are placed between lines of
- *      text (never through one), and continuation pages get a small top margin.
+ *      text (never through one) — preferably between entries and not just after
+ *      a section heading — and continuation pages get a small top margin.
  *   4. jsPDF assembles the pages; every <a> in the resume becomes a clickable
  *      link at the same position, so profile links and project links still work.
  *
@@ -38,23 +39,60 @@ const contentBoxes = (root) => {
     const r = el.getBoundingClientRect();
     if (r.height > 0) boxes.push([r.top - origin, r.bottom - origin]);
   }
+  return [...boxes, ...keepBoxes(root, origin)];
+};
+
+const KEEP_MAX = 300; // px: a taller [data-keep] entry may be split between its lines
+const HEADING_KEEP = 64; // px of a section's start kept on the same page as its heading
+
+/**
+ * "Soft" boxes [top, bottom, true] that a page cut avoids when it can:
+ *   - a whole entry marked `data-keep` (templates/blocks.jsx), if it is short
+ *     enough to move to the next page;
+ *   - otherwise the entry's title together with its first bullet;
+ *   - each section heading (h2) together with the start of its section.
+ */
+const keepBoxes = (root, origin) => {
+  const extent = (el) => {
+    const r = el.getBoundingClientRect();
+    return [r.top - origin, r.bottom - origin, r.height];
+  };
+  const boxes = [];
+  for (const el of root.querySelectorAll("[data-keep]")) {
+    const [top, bottom, height] = extent(el);
+    if (height <= 0) continue;
+    if (height <= KEEP_MAX) boxes.push([top, bottom, true]);
+    else if (el.querySelector("li")) boxes.push([top, extent(el.querySelector("li"))[1], true]);
+  }
+  for (const heading of root.querySelectorAll("h2")) {
+    const [top, bottom, height] = extent(heading);
+    const next = heading.nextElementSibling;
+    if (height > 0 && next) boxes.push([top, Math.min(extent(next)[1], bottom + HEADING_KEEP), true]);
+  }
   return boxes;
 };
 
 /**
  * Where each page starts, in px from the top of the resume. A cut is placed at
  * the lowest point on the page that doesn't pass through a line of text or an
- * image; only if there is none in the lower half of the page is a line cut.
+ * image (boxes [top, bottom]) — and, when such a point exists, not through a
+ * keep-together box either (boxes [top, bottom, true]: an entry, or a heading
+ * with the start of its section). Only if there is no clear point in the lower
+ * half of the page is a line cut.
  */
 export const pageStarts = (boxes, height) => {
+  const hard = boxes.filter((box) => !box[2]);
   const starts = [0];
   let start = 0;
   while (height - start > (starts.length === 1 ? PAGE_H : PAGE_H - TOP_PAD)) {
     const room = (starts.length === 1 ? PAGE_H : PAGE_H - TOP_PAD) - BOTTOM_PAD;
     const limit = start + room;
-    const clear = (y) => !boxes.some(([t, b]) => t < y && b > y);
-    const candidates = boxes.map(([, b]) => Math.ceil(b) + 1).filter((y) => y > start + room / 2 && y <= limit && clear(y));
-    const cut = candidates.length ? Math.max(...candidates) : limit;
+    const lowestClear = (blockers) => {
+      const clear = (y) => !blockers.some(([t, b]) => t < y && b > y);
+      const candidates = boxes.map(([, b]) => Math.ceil(b) + 1).filter((y) => y > start + room / 2 && y <= limit && clear(y));
+      return candidates.length ? Math.max(...candidates) : null;
+    };
+    const cut = lowestClear(boxes) ?? lowestClear(hard) ?? limit;
     starts.push(cut);
     start = cut;
   }

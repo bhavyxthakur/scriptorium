@@ -8,7 +8,7 @@
  * Options come from the design registry in configs/design.js.
  */
 import { Check, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ScaledResume from "../resume/ScaledResume";
 import { ACCENTS, FONTS, TEMPLATES } from "../../configs/design";
 
@@ -25,11 +25,41 @@ const normalizeHex = (v) => {
 };
 
 const DesignPanel = ({ data, onChange, onClose }) => {
+  const panelRef = useRef(null);
+
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Modal focus handling: move focus into the panel when it opens, keep Tab
+  // inside it while open, and give focus back to whatever opened it (the
+  // toolbar's Design button or the preview's "Change design") on close.
+  useEffect(() => {
+    const opener = document.activeElement;
+    panelRef.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+
+  const trapTab = (e) => {
+    if (e.key !== "Tab" || !panelRef.current) return;
+    const focusable = [...panelRef.current.querySelectorAll("button, input, [href], [tabindex]:not([tabindex='-1'])")].filter(
+      (el) => !el.disabled && el.offsetParent !== null,
+    );
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const accent = data.accent_color;
 
@@ -48,14 +78,18 @@ const DesignPanel = ({ data, onChange, onClose }) => {
   const hexValid = normalizeHex(hexText) !== null;
 
   return (
-    <div className="fixed inset-0 z-50 print:hidden" role="dialog" aria-label="Design">
+    <div className="fixed inset-0 z-50 print:hidden" role="dialog" aria-modal="true" aria-label="Design" onKeyDown={trapTab}>
       <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
-      <aside className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-ink-700 bg-ink-900 shadow-2xl animate-rise">
+      <aside
+        ref={panelRef}
+        tabIndex={-1}
+        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-ink-700 bg-ink-900 shadow-2xl outline-none animate-rise"
+      >
         <div className="flex items-center justify-between border-b border-ink-700 px-6 py-5">
           <div>
             <h2 className="heading text-lg">Design</h2>
           </div>
-          <button onClick={onClose} className="text-bone-500 hover:text-silver-300" aria-label="Close design panel">
+          <button type="button" onClick={onClose} className="text-bone-500 hover:text-silver-300" aria-label="Close design panel">
             <XIcon className="size-5" />
           </button>
         </div>

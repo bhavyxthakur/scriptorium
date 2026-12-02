@@ -1,512 +1,143 @@
 /**
  * Resume template: "Executive" (registry id "modernProTemplate" in configs/design.js).
- * Senior, two-column layout. Shows the profile photo when one is set.
+ * Senior, two-column layout: experience and projects in the wide column,
+ * education, skills, certifications and achievements in the narrow one.
+ * Shows the profile photo when one is set.
  *
  * Props: `data` (the resume object) and `accentColor`. The typeface is
  * applied by the wrapper (ResumePreview / ScaledResume), not here.
  */
-import {
-  Award,
-  ExternalLink,
-  Github,
-  Globe,
-  Linkedin,
-  Mail,
-  MapPin,
-  Phone,
-  Link2
-} from "lucide-react";
-import { displayLink, toHref } from "../configs/links";
+import { Fragment } from "react";
 import { formatMonth, isFresher } from "../configs/resume";
+import { Bullets, CertLine, ContactLine, EntryHead, ProjectTitle } from "./blocks";
+import { dateRange, degreeText, entries, inkAccent, sectionOrder, textItems } from "./parts";
+
+const Section = ({ title, accentColor, children }) => (
+  <section className="mt-[14px] first:mt-0">
+    <h2 className="mb-[6px] border-b-2 pb-[3px] text-[13px] font-bold uppercase tracking-[0.08em] text-gray-900" style={{ borderColor: accentColor }}>
+      {title}
+    </h2>
+    {children}
+  </section>
+);
 
 const ModernProTemplate = ({ data, accentColor }) => {
-  return (
-    <div className="max-w-5xl mx-auto bg-white text-zinc-800 py-3 m-0">
-      <header className="flex border-b border-gray-300">
-        <div className="w-1/4 shrink-0 px-6 py-2">
-          <div className="w-28 h-28 overflow-hidden rounded-md shadow-md">
-            {data.personal_info?.image ? (
-              <img
-                src={data.personal_info.image}
-                style={{ backgroundColor: accentColor }}
-                alt="Profile"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div
-                className="w-full h-full flex items-center justify-center text-3xl font-semibold text-white"
-                style={{ backgroundColor: accentColor }}
-              >
-                {(data.personal_info?.full_name || "?")
-                  .split(" ")
-                  .map((w) => w[0])
-                  .slice(0, 2)
-                  .join("")
-                  .toUpperCase()}
-              </div>
+  const p = data.personal_info || {};
+  const ink = inkAccent(accentColor);
+  const fresher = isFresher(data);
+  const photo = typeof p.image === "string" && p.image ? p.image : "";
+  const experience = entries(data.experience);
+  const projects = entries(data.project);
+  const education = entries(data.education);
+  const certifications = entries(data.certification);
+  const skills = textItems(data.skills);
+  const achievements = textItems(data.achievements);
+
+  const educationBlock = education.length > 0 && (
+    <Section title="Education" accentColor={accentColor}>
+      <div className="space-y-[10px]">
+        {education.map((edu, i) => (
+          <div key={i} data-keep>
+            <p className="font-semibold text-gray-900">{degreeText(edu)}</p>
+            {edu.institution && <p className="text-gray-700">{edu.institution}</p>}
+            {(edu.graduation_date || edu.gpa) && (
+              <p className="text-[12px] text-gray-600">
+                {[formatMonth(edu.graduation_date), edu.gpa && `GPA: ${edu.gpa}`].filter(Boolean).join(" · ")}
+              </p>
             )}
           </div>
+        ))}
+      </div>
+    </Section>
+  );
+
+  const main = {
+    summary: data.professional_summary?.trim() && (
+      <Section title={fresher ? "Objective" : "Profile"} accentColor={accentColor}>
+        <p className="text-gray-700">{data.professional_summary}</p>
+      </Section>
+    ),
+    // Freshers lead with education, so it moves to the main column.
+    education: fresher && educationBlock,
+    experience: experience.length > 0 && (
+      <Section title={fresher ? "Internships & Experience" : "Experience"} accentColor={accentColor}>
+        <div className="space-y-[10px]">
+          {experience.map((exp, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={dateRange(exp.start_date, exp.end_date, exp.is_current)} dateClassName="text-[12px] font-medium text-gray-600">
+                <p className="text-[14px]">
+                  <span className="font-semibold text-gray-900">{exp.company || exp.position}</span>
+                  {exp.company && exp.position && <span className="text-gray-700"> — {exp.position}</span>}
+                </p>
+              </EntryHead>
+              <Bullets text={exp.description} className="text-gray-700" />
+            </div>
+          ))}
         </div>
+      </Section>
+    ),
+    project: projects.length > 0 && (
+      <Section title="Projects" accentColor={accentColor}>
+        <div className="space-y-[10px]">
+          {projects.map((proj, i) => (
+            <div key={i} data-keep>
+              <ProjectTitle proj={proj} color={ink} className="text-[14px] font-semibold text-gray-900" typeClassName="font-normal text-gray-600" />
+              <Bullets text={proj.description} className="text-gray-700" />
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+  };
 
-        <div className="flex flex-col justify-center w-3/4 py-4 pr-6">
-          <h1 className="text-4xl font-bold text-gray-900 mb-0.5">
-            {data.personal_info?.full_name || "Your Name"}
-          </h1>
-          <p className="text-xl font-medium text-gray-600 mb-1">
-            {data.personal_info?.profession || ""}
-          </p>
-
-          <div className="flex flex-wrap items-center gap-x-4 text-sm text-gray-600 border-t border-gray-200 pt-2">
-            {data.personal_info?.location && (
-              <div className="flex items-center gap-1">
-                <MapPin size={14} style={{ color: accentColor }} />
-                <span>{data.personal_info.location}</span>
-              </div>
-            )}
-            {data.personal_info?.phone && (
-              <div className="flex items-center gap-1">
-                <Phone size={14} style={{ color: accentColor }} />
-                <span>{data.personal_info.phone}</span>
-              </div>
-            )}
-            {data.personal_info?.email && (
-              <a
-                href={`mailto:${data.personal_info.email}`}
-                className="flex items-center gap-1"
-              >
-                <Mail size={14} style={{ color: accentColor }} />
-                <span>{data.personal_info.email}</span>
-              </a>
-            )}
-            {data.personal_info?.linkedin && (
-              <a
-                target="_blank"
-                href={toHref(data.personal_info.linkedin)}
-                rel="noopener noreferrer"
-                className="flex items-center gap-1"
-              >
-                <Linkedin size={14} style={{ color: accentColor }} />
-                <span className="truncate">
-                  LinkedIn
-                </span>
-              </a>
-            )}
-            {data.personal_info?.github && (
-              <a
-                target="_blank"
-                href={toHref(data.personal_info.github)}
-                rel="noopener noreferrer"
-                className="flex items-center gap-1"
-              >
-                <Github size={14} style={{ color: accentColor }} />
-                <span className="truncate">
-                  GitHub
-                </span>
-              </a>
-            )}
-            {data.personal_info?.website && (
-              <a
-                target="_blank"
-                href={toHref(data.personal_info.website)}
-                rel="noopener noreferrer"
-                className="flex items-center gap-1"
-              >
-                <Globe size={14} style={{ color: accentColor }} />
-                <span className="truncate">
-                  Website
-                </span>
-              </a>
-            )}
-            {/* Extra links added in the builder (portfolio, LeetCode, …) */}
-            {(data.links || []).filter((link) => link.url).map((link, i) => (
-              <a key={i}
-                target="_blank"
-                href={toHref(link.url)}
-                rel="noopener noreferrer"
-                className="flex items-center gap-1"
-              >
-                <Link2 size={14} style={{ color: accentColor }} />
-                <span className="truncate">
-                  {link.label || displayLink(link.url)}
-                </span>
-              </a>
-            
-            ))}
-          </div>
+  return (
+    <div className="bg-white text-[13px] leading-[1.45] text-gray-800">
+      <header className="flex items-center gap-7 border-b border-gray-300 px-10 pb-6 pt-9">
+        {photo && <img src={photo} alt="" className="size-24 shrink-0 rounded-md object-cover" />}
+        <div className="min-w-0">
+          <h1 className="text-[30px] font-bold leading-tight text-gray-900">{p.full_name || "Your Name"}</h1>
+          {p.profession && <p className="mt-0.5 text-[16px] font-medium text-gray-600">{p.profession}</p>}
+          <ContactLine data={data} icons iconColor={ink} className="mt-2 text-[12px] text-gray-700" separatorClassName="text-gray-300" />
         </div>
       </header>
 
-      <div className="grid grid-cols-3 divide-x divide-gray-300">
-        <main className="col-span-2 px-6 py-4 space-y-2">
-          {data.professional_summary && (
-            <section>
-              <h2
-                className="text-lg font-bold tracking-wider mb-1 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                {isFresher(data) ? "OBJECTIVE" : "PROFILE"}
-              </h2>
-              <p className="text-sm leading-relaxed text-zinc-700">
-                {data.professional_summary}
-              </p>
-            </section>
-          )}
-
-          {data.experience && data.experience.length > 0 && (
-            <section>
-              <h2
-                className="text-lg font-bold tracking-wider mb-1 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                EXPERIENCE
-              </h2>
-              <div className="space-y-1">
-                {data.experience.map((exp, index) => (
-                  <div key={index} className="pt-1">
-                    <div className="flex justify-between items-start text-sm">
-                      <h3 className="font-bold text-gray-900">
-                        {exp.company}{" "}
-                        <span className="font-normal text-gray-600">
-                          — {exp.position}
-                        </span>
-                      </h3>
-                      <span className="text-xs font-medium text-gray-500 whitespace-nowrap">
-                        {formatMonth(exp.start_date)} -{" "}
-                        {exp.is_current ? "Present" : formatMonth(exp.end_date)}
-                      </span>
-                    </div>
-                    {exp.description && (
-                      <ul className="list-disc list-inside text-xs text-zinc-700 leading-relaxed space-y-1 mt-1 ml-4">
-                        {exp.description.split("\n").map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {data.project && data.project.length > 0 && (
-            <section>
-              <h2
-                className="text-lg font-bold tracking-wider mb-1 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                PROJECTS
-              </h2>
-              <div className="space-y-1">
-                {data.project.map((proj, index) => (
-                  <div key={index} className="pt-1">
-                    <h3 className="font-bold text-sm text-gray-900 flex items-center gap-0.5">
-                      {proj.name}
-                      <span className="text-gray-600 font-normal">
-                        ({proj.type})
-                      </span>
-                      {proj.link && (
-                        <span className="text-gray-600 font-normal cursor-pointer">
-                          <a
-                            href={toHref(proj.link)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center hover:text-indigo-600 transition duration-150"
-                          >
-                            <ExternalLink
-                              size={12}
-                              className="ml-1 opacity-75"
-                            />
-                          </a>
-                        </span>
-                      )}
-                    </h3>
-                    {proj.description && (
-                      <ul className="list-disc list-inside text-xs text-zinc-700 leading-relaxed space-y-1 mt-1 ml-4">
-                        {proj.description.split("\n").map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+      <div className="grid grid-cols-[1fr_250px] divide-x divide-gray-200">
+        <main className="px-10 py-6">
+          {sectionOrder(data, ["summary", "experience", "project", "education"]).map((key) => (
+            <Fragment key={key}>{main[key]}</Fragment>
+          ))}
         </main>
 
-        <aside className="col-span-1 px-6 py-4 space-y-2">
-          {data.education && data.education.length > 0 && (
-            <section>
-              <h2
-                className="text-lg font-bold tracking-wider mb-2 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                EDUCATION
-              </h2>
-              <div className="space-y-1 text-sm">
-                {data.education.map((edu, index) => (
-                  <div key={index}>
-                    <p className="font-semibold text-gray-900">
-                      {edu.degree || "Bachelor of Technology"}
-                    </p>
-                    <p className="text-gray-600 text-xs italic">
-                      {edu.field && `${edu.field} • `}
-                      {edu.institution || "University Name"}
-                    </p>
-                    <div className="text-xs text-gray-500">
-                      {formatMonth(edu.graduation_date)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+        <aside className="py-6 pl-6 pr-10">
+          {!fresher && educationBlock}
 
-          {data.skills && data.skills.length > 0 && (
-            <section>
-              <h2
-                className="text-lg font-bold tracking-wider mb-2 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                SKILLS
-              </h2>
-
-              {(() => {
-                const frontendKeywords = [
-                  "react",
-                  "javascript",
-                  "html",
-                  "css",
-                  "typescript",
-                  "angular",
-                  "vue",
-                ];
-                const frontendSkills = data.skills.filter((s) =>
-                  frontendKeywords.some((keyword) =>
-                    s.toLowerCase().includes(keyword)
-                  )
-                );
-                return (
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-gray-900">
-                      Front-End
-                    </p>
-                    <p className="text-xs text-zinc-700">
-                      {frontendSkills.join(", ")}
-                    </p>
-                  </div>
-                );
-              })()}
-
-              {(() => {
-                const backendKeywords = [
-                  "node",
-                  "express",
-                  "nest",
-                  "sql",
-                  "mongo",
-                  "postgre",
-                  "dynamo",
-                  "graphql",
-                  "restful",
-                  "mysql",
-                  "postgresql",
-                  "mongodb",
-                ];
-                const backendSkills = data.skills.filter((s) =>
-                  backendKeywords.some((keyword) =>
-                    s.toLowerCase().includes(keyword)
-                  )
-                );
-                return (
-                  <div className="space-y-1 pt-1">
-                    <p className="text-sm font-semibold text-gray-900">
-                      Back-End / Databases
-                    </p>
-                    <p className="text-xs text-zinc-700">
-                      {backendSkills.join(", ")}
-                    </p>
-                  </div>
-                );
-              })()}
-
-              {(() => {
-                const devopsKeywords = [
-                  "aws",
-                  "azure",
-                  "docker",
-                  "kubernetes",
-                  "git",
-                  "github",
-                  "bitbucket",
-                  "lambda",
-                  "s3",
-                  "ec2",
-                  "cognito",
-                  "ci/cd",
-                  "deployment",
-                  "cicd",
-                ];
-                const devopsSkills = data.skills.filter((s) =>
-                  devopsKeywords.some((keyword) =>
-                    s.toLowerCase().includes(keyword)
-                  )
-                );
-                return (
-                  <div className="space-y-1 pt-1">
-                    <p className="text-sm font-semibold text-gray-900">
-                      DevOps / Cloud
-                    </p>
-                    <p className="text-xs text-zinc-700">
-                      {devopsSkills.join(", ")}
-                    </p>
-                  </div>
-                );
-              })()}
-
-              {(() => {
-                const allCategorizedKeywords = [
-                  // Front-End
-                  "react",
-                  "javascript",
-                  "html",
-                  "css",
-                  "typescript",
-                  "angular",
-                  "vue",
-                  // Back-End / Databases
-                  "node",
-                  "express",
-                  "nest",
-                  "sql",
-                  "mongo",
-                  "postgre",
-                  "dynamo",
-                  "graphql",
-                  "restful",
-                  "mysql",
-                  "postgresql",
-                  "mongodb",
-                  // DevOps / Cloud
-                  "aws",
-                  "azure",
-                  "docker",
-                  "kubernetes",
-                  "git",
-                  "github",
-                  "bitbucket",
-                  "lambda",
-                  "s3",
-                  "ec2",
-                  "cognito",
-                  "ci/cd",
-                  "deployment",
-                  "cicd",
-                  // Generic development/methodology terms that should be filtered out
-                  "development",
-                  "architecture",
-                  "methodologies",
-                  "agile",
-                  "scrum",
-                  "lifecyle",
-                  "api",
-                ];
-
-                const otherSkills = data.skills.filter(
-                  (s) =>
-                    !allCategorizedKeywords.some((keyword) =>
-                      s.toLowerCase().includes(keyword.toLowerCase())
-                    )
-                );
-
-                if (otherSkills.length > 0) {
-                  return (
-                    <div className="space-y-1 pt-1">
-                      <p className="text-sm font-semibold text-gray-900">
-                        Other Skills / Methodologies
-                      </p>
-                      <p className="text-xs text-zinc-700">
-                        {otherSkills.join(", ")}
-                      </p>
-                    </div>
-                  );
-                }
-                return null;
-              })()}
-            </section>
-          )}
-          {data.certification && data.certification.length > 0 && (
-            <section className="pt-4">
-              <h2
-                className="text-lg font-bold tracking-wider mb-3 text-gray-900 border-b-2"
-                style={{ borderColor: accentColor }}
-              >
-                CERTIFICATIONS
-              </h2>
-
-              <div className="space-y-1">
-                {data.certification.map((cert, index) => {
-                  return (
-                    <div key={index} className="flex space-x-2">
-                      <Award
-                        size={16}
-                        className="mt-1 shrink-0"
-                        style={{ color: accentColor }}
-                      />
-
-                      <div className="grow">
-                        <h3 className="text-sm font-semibold text-gray-900 leading-tight">
-                          {cert.credential_url ? (
-                            <a
-                              href={toHref(cert.credential_url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center hover:text-indigo-600 transition duration-150"
-                              title={`View certificate from ${cert.issuer}`}
-                            >
-                              {cert.certificate_name}
-                              <ExternalLink
-                                size={12}
-                                className="ml-1 opacity-75"
-                              />
-                            </a>
-                          ) : (
-                            cert.certificate_name
-                          )}
-                        </h3>
-
-                        <p className="text-xs text-zinc-600 mt-0.5">
-                          <span className="font-medium">{cert.issuer}</span> |
-                          Issued: {formatMonth(cert.issue_date)}
-                        </p>
-
-                        {cert.description && (
-                          <p className="text-xs text-zinc-700 italic">
-                            {cert.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {data.achievements?.length > 0 && (
-            <section className="pt-4">
-              <h2
-                            className="text-lg font-bold tracking-wider mb-3 text-gray-900 border-b-2"
-                            style={{ borderColor: accentColor }}
-                          >
-                            ACHIEVEMENTS
-                          </h2>
-              <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
-                {data.achievements.map((item, i) => (
-                  <li key={i}>{item}</li>
+          {skills.length > 0 && (
+            <Section title="Skills" accentColor={accentColor}>
+              <ul className="space-y-[3px] text-gray-700">
+                {skills.map((skill, i) => (
+                  <li key={i} className="flex items-baseline gap-2">
+                    <span className="size-[5px] shrink-0 translate-y-[-2px] rounded-full" style={{ backgroundColor: accentColor }} />
+                    {skill}
+                  </li>
                 ))}
               </ul>
-            </section>
+            </Section>
+          )}
+
+          {certifications.length > 0 && (
+            <Section title="Certifications" accentColor={accentColor}>
+              <div className="space-y-[8px]">
+                {certifications.map((cert, i) => (
+                  <CertLine key={i} cert={cert} color={ink} stacked dateClassName="text-[12px]" descriptionClassName="text-[12px] text-gray-600" />
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {achievements.length > 0 && (
+            <Section title="Achievements" accentColor={accentColor}>
+              <Bullets items={achievements} className="text-gray-700" />
+            </Section>
           )}
         </aside>
       </div>

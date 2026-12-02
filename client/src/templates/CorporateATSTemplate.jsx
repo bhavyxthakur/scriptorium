@@ -1,248 +1,139 @@
 /**
  * Resume template: "Corporate ATS" (registry id "corporateATSTemplate" in configs/design.js).
- * Layout optimised for applicant-tracking systems. Shows the profile photo when one is set.
+ * A plain single column that applicant-tracking systems read reliably:
+ * no photo, no columns, no icons, standard section names, skills as a
+ * comma-separated line and every date as text.
  *
  * Props: `data` (the resume object) and `accentColor`. The typeface is
  * applied by the wrapper (ResumePreview / ScaledResume), not here.
  */
-import { ExternalLink } from "lucide-react";
+import { Fragment } from "react";
+import { formatMonth, isFresher, summaryTitle } from "../configs/resume";
+import { Bullets, ContactLine, DateText, EntryHead, ExtLink } from "./blocks";
+import { dateRange, degreeText, entries, inkAccent, sectionOrder, textItems } from "./parts";
 import { toHref } from "../configs/links";
-import { formatMonth, isFresher } from "../configs/resume";
-import { contactItems } from "./parts";
+
+const ORDER = ["summary", "experience", "project", "education", "skills", "certification", "achievements"];
+
+const Section = ({ title, ink, children }) => (
+  <section className="mt-[14px]">
+    <h2 className="mb-[6px] border-b border-gray-300 pb-[3px] text-[14px] font-bold uppercase tracking-[0.06em]" style={{ color: ink }}>
+      {title}
+    </h2>
+    {children}
+  </section>
+);
 
 const CorporateATSTemplate = ({ data, accentColor }) => {
+  const p = data.personal_info || {};
+  const ink = inkAccent(accentColor);
+  const experience = entries(data.experience);
+  const projects = entries(data.project);
+  const education = entries(data.education);
+  const certifications = entries(data.certification);
+  const skills = textItems(data.skills);
+  const achievements = textItems(data.achievements);
+
+  const sections = {
+    summary: data.professional_summary?.trim() && (
+      <Section title={summaryTitle(data)} ink={ink}>
+        <p className="text-gray-800">{data.professional_summary}</p>
+      </Section>
+    ),
+    experience: experience.length > 0 && (
+      <Section title={isFresher(data) ? "Internships & Experience" : "Professional Experience"} ink={ink}>
+        <div className="space-y-[10px]">
+          {experience.map((exp, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={dateRange(exp.start_date, exp.end_date, exp.is_current)} dateClassName="text-[12px] text-gray-700">
+                <p className="text-[14px] font-bold text-gray-900">{exp.position}</p>
+              </EntryHead>
+              {exp.company && <p className="font-semibold text-gray-700">{exp.company}</p>}
+              <Bullets text={exp.description} className="text-gray-800" />
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+    project: projects.length > 0 && (
+      <Section title="Projects" ink={ink}>
+        <div className="space-y-[10px]">
+          {projects.map((proj, i) => {
+            const href = toHref(proj.link);
+            return (
+              <div key={i} data-keep>
+                <p className="text-[14px] font-bold text-gray-900">
+                  {href ? <ExtLink href={href}>{proj.name || "Project"}</ExtLink> : proj.name}
+                  {proj.type && <span className="font-normal text-gray-700">{proj.name ? " | " : ""}{proj.type}</span>}
+                </p>
+                <Bullets text={proj.description} className="text-gray-800" />
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+    ),
+    education: education.length > 0 && (
+      <Section title="Education" ink={ink}>
+        <div className="space-y-[10px]">
+          {education.map((edu, i) => (
+            <div key={i} data-keep>
+              <EntryHead date={formatMonth(edu.graduation_date)} dateClassName="text-[12px] text-gray-700">
+                <p className="text-[14px] font-bold text-gray-900">{degreeText(edu)}</p>
+              </EntryHead>
+              {(edu.institution || edu.gpa) && (
+                <p className="text-gray-700">{[edu.institution, edu.gpa && `GPA: ${edu.gpa}`].filter(Boolean).join(" | ")}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </Section>
+    ),
+    skills: skills.length > 0 && (
+      <Section title="Skills" ink={ink}>
+        <p className="text-gray-800">{skills.join(", ")}</p>
+      </Section>
+    ),
+    certification: certifications.length > 0 && (
+      <Section title="Certifications" ink={ink}>
+        <div className="space-y-[6px]">
+          {certifications.map((cert, i) => {
+            const href = toHref(cert.credential_url);
+            const name = cert.certificate_name || (href ? "Credential" : "");
+            return (
+              <div key={i} data-keep>
+                <div className="flex items-baseline justify-between gap-4">
+                  <p className="min-w-0">
+                    {name && <span className="font-semibold text-gray-900">{href ? <ExtLink href={href}>{name}</ExtLink> : name}</span>}
+                    {cert.issuer && <span className="text-gray-700">{name ? " — " : ""}{cert.issuer}</span>}
+                  </p>
+                  <DateText className="text-[12px] text-gray-700">{formatMonth(cert.issue_date)}</DateText>
+                </div>
+                {cert.description && <p className="text-gray-700">{cert.description}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+    ),
+    achievements: achievements.length > 0 && (
+      <Section title="Achievements" ink={ink}>
+        <Bullets items={achievements} className="text-gray-800" />
+      </Section>
+    ),
+  };
 
   return (
-    <div className="max-w-4xl mx-auto p-7 bg-white text-gray-800 leading-relaxed">
-      <header className="mb-3 flex items-center gap-4">
-        {data.personal_info?.image && (
-          <img
-            src={data.personal_info.image}
-            alt="profile"
-            className="w-20 h-20 rounded-full object-cover"
-            style={{ backgroundColor: accentColor }}
-          />
-        )}
-        <div>
-          <h1 className="text-3xl font-semibold">
-            {data.personal_info?.full_name || "Your Name"}
-          </h1>
-          <p className="text-sm text-gray-600">
-            {data.personal_info?.profession || ""}
-          </p>
-          <div className="flex flex-wrap gap-x-2 gap-y-1 text-sm text-gray-600">
-            {contactItems(data).map(({ key, text, href }) => (
-              <span key={key} className="inline-flex items-center gap-1">
-                <span aria-hidden="true">•</span>
-                {href ? (
-                  <a target="_blank" rel="noopener noreferrer" href={href} className="break-all">
-                    {text}
-                  </a>
-                ) : (
-                  <span>{text}</span>
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
+    <div className="bg-white px-12 py-10 text-[13px] leading-[1.45] text-gray-800">
+      <header>
+        <h1 className="text-[28px] font-bold leading-tight text-gray-900">{p.full_name || "Your Name"}</h1>
+        {p.profession && <p className="mt-0.5 text-[14px] font-medium text-gray-700">{p.profession}</p>}
+        <ContactLine data={data} className="mt-1.5 text-[12px] text-gray-700" />
       </header>
 
-      {data.professional_summary && (
-        <section className="mb-1">
-          <>
-            <h2
-              style={{ color: accentColor }}
-              className="text-sm font-semibold uppercase"
-            >
-              {isFresher(data) ? "Career Objective" : "Professional Summary"}
-            </h2>
-            <p className="text-gray-700 text-sm">{data.professional_summary}</p>
-          </>
-        </section>
-      )}
-
-      {data.experience && data.experience.length > 0 && (
-        <section className="mb-1">
-          <h2
-            style={{ color: accentColor }}
-            className="text-sm font-semibold uppercase"
-          >
-            Professional Experience
-          </h2>
-          <div>
-            {data.experience.map((exp, i) => (
-              <div key={i}>
-                <div className="flex justify-between items-start">
-                  <div>
-                    <div className="font-semibold">{exp.position}</div>
-                    <div className="text-sm text-gray-600 font-semibold">
-                      {exp.company}
-                    </div>
-                  </div>
-                  <div className="text-sm text-gray-500">
-                    {formatMonth(exp.start_date)} -{" "}
-                    {exp.is_current ? "Present" : formatMonth(exp.end_date)}
-                  </div>
-                </div>
-                {exp.description && (
-                  <div className="text-gray-700 whitespace-pre-line text-sm">
-                    {exp.description}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.project && data.project.length > 0 && (
-        <section className="mb-1">
-          <h2
-            style={{ color: accentColor }}
-            className="text-sm font-semibold uppercase"
-          >
-            Projects
-          </h2>
-          <div>
-            {data.project.map((p, i) => (
-              <div key={i}>
-                <div className="font-medium">
-                  {p.name}
-                  {p.link && (
-                    <span className="text-gray-600 font-normal cursor-pointer">
-                      <a
-                        href={toHref(p.link)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center"
-                      >
-                        <ExternalLink size={12} className="ml-1 opacity-75" />
-                      </a>
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm text-gray-600">{p.description}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.education && data.education.length > 0 && (
-        <section className="mb-1">
-          <h2
-            style={{ color: accentColor }}
-            className="text-sm font-semibold uppercase"
-          >
-            Education
-          </h2>
-          <div>
-            {data.education.map((edu, i) => (
-              <div key={i} className="flex justify-between items-start">
-                <div>
-                  <div className="font-medium">
-                    {edu.degree}
-                    {edu.field ? ` in ${edu.field}` : ""}
-                  </div>
-                  <div className="text-sm text-gray-600">{edu.institution}</div>
-                </div>
-                <div className="text-sm text-gray-500">
-                  {formatMonth(edu.graduation_date)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.skills && data.skills.length > 0 && (
-        <section className="mb-1">
-          <h2
-            style={{ color: accentColor }}
-            className="text-sm font-semibold uppercase"
-          >
-            Core Skills
-          </h2>
-          <div className="text-sm text-gray-700 flex flex-wrap gap-1">
-            {data.skills.map((s, idx) => (
-              <div key={idx} className="px-0.5 rounded text-sm">
-                {s}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {data.certification && data.certification.length > 0 && (
-        <section>
-          <h2
-            style={{ color: accentColor }}
-            className="text-sm font-semibold uppercase"
-          >
-            Certifications
-          </h2>
-
-          <div className="space-y-1">
-            {data.certification.map((cert, index) => {
-              return (
-                <div key={index} className="flex space-x-2">
-                  <div className="grow">
-                    <h3 className="text-sm text-gray-900 leading-tight flex justify-between items-center">
-                      {cert.credential_url ? (
-                        <div className="flex items-center font-medium">
-                          {cert.certificate_name}
-
-                          <p className="text-sm italic ml-1">
-                            {cert.issuer}
-                          </p>
-                          <a
-                            href={toHref(cert.credential_url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <ExternalLink
-                              size={12}
-                              className="ml-1 opacity-75 shrink-0"
-                            />
-                          </a>
-                        </div>
-                      ) : (
-                        cert.certificate_name
-                      )}
-
-                      <p className="text-sm text-gray-500 shrink-0">
-                        {formatMonth(cert.issue_date)}
-                      </p>
-                    </h3>
-
-                    {cert.description && (
-                      <p className="text-xs text-zinc-700 italic">
-                        {cert.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {data.achievements?.length > 0 && (
-        <section>
-          <h2
-                    style={{ color: accentColor }}
-                    className="text-sm font-semibold uppercase"
-                  >
-                    Achievements
-                  </h2>
-          <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
-            {data.achievements.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {sectionOrder(data, ORDER).map((key) => (
+        <Fragment key={key}>{sections[key]}</Fragment>
+      ))}
     </div>
   );
 };

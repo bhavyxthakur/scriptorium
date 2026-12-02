@@ -4,11 +4,12 @@
  * skills from its "missing keywords".
  */
 import { Plus, Sparkles, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { EmptyState, SectionHeader } from "../FormParts";
 
 const SkillsForm = ({ data = [], onChange }) => {
   const [newSkill, setNewSkill] = useState("");
+  const inputId = useId();
 
   const addSkill = () => {
     // Allow "React, Node.js, SQL" to add several at once, skipping blanks and
@@ -33,8 +34,12 @@ const SkillsForm = ({ data = [], onChange }) => {
     <div className="space-y-6">
       <SectionHeader title="Skills" description="Technical and soft skills — separate several with commas." />
 
+      <label htmlFor={inputId} className="sr-only">
+        Add skills (separate several with commas)
+      </label>
       <div className="flex gap-2">
         <input
+          id={inputId}
           type="text"
           placeholder="e.g. TypeScript, Leadership, SQL"
           className="field flex-1"
@@ -47,7 +52,7 @@ const SkillsForm = ({ data = [], onChange }) => {
             }
           }}
         />
-        <button onClick={addSkill} disabled={!newSkill.trim()} className="btn btn-primary">
+        <button type="button" onClick={addSkill} disabled={!newSkill.trim()} className="btn btn-primary">
           <Plus className="size-4" /> Add
         </button>
       </div>
@@ -58,6 +63,7 @@ const SkillsForm = ({ data = [], onChange }) => {
             <span key={skill + index} className="chip chip-strong py-1 pl-3 pr-1.5 text-sm">
               {skill}
               <button
+                type="button"
                 onClick={() => removeSkill(index)}
                 className="rounded-full p-0.5 hover:bg-silver-500/20"
                 aria-label={`Remove ${skill}`}

@@ -45,7 +45,17 @@ const connectDb = async () => {
 
     // `dbName` works with any URI shape, including Atlas URIs with query strings.
     connectionPromise = ensureSrvLookup(uri)
-      .then(() => mongoose.connect(uri, { dbName: process.env.MONGODB_DB || "Scriptorium" }))
+      .then(() =>
+        mongoose.connect(uri, {
+          dbName: process.env.MONGODB_DB || "Scriptorium",
+          // A small pool per (serverless) instance keeps the total number of
+          // connections within the database's limit.
+          maxPoolSize: 10,
+          // Give up on an unreachable database after 10 s (well inside Vercel's
+          // 60 s limit) so the user gets a clear 503 instead of a platform timeout.
+          serverSelectionTimeoutMS: 10_000,
+        }),
+      )
       .then((m) => {
         console.log(`Database connected (${m.connection.name})`);
         return m.connection;
